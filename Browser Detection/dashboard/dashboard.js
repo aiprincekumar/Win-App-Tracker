@@ -6999,24 +6999,69 @@ function updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr) {
   renderSecondaryTimeMetrics(kpi);
 }
 
+function mergeHubListWithLocalActivity(hubList, localDomains, todayStr, isToday) {
+  const base = Array.isArray(hubList) ? hubList : [];
+  if (!localDomains || typeof localDomains !== 'object') return base;
+  const seen = new Set();
+  const merged = base.map((d) => {
+    const dom = d && d.domain;
+    if (!dom) return d;
+    seen.add(dom);
+    const entry = localDomains[dom];
+    if (!entry) return d;
+    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+    if (!src) return d;
+    const localComb = isToday ? (src.seconds || 0) : (src.totalSeconds || 0);
+    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
+    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    return {
+      ...d,
+      foreground_seconds: Math.max(typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || 0), localFg),
+      background_media_seconds: Math.max(typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0), localBg),
+      combined_seconds: Math.max(typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0), localComb)
+    };
+  });
+  for (const [dom, entry] of Object.entries(localDomains)) {
+    if (seen.has(dom) || !entry) continue;
+    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+    const localComb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
+    if (localComb <= 0) continue;
+    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
+    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    merged.push({
+      domain: dom,
+      foreground_seconds: localFg,
+      background_media_seconds: localBg,
+      combined_seconds: localComb,
+      session_count: (isToday ? src.sessions : entry.sessionCount) || 1,
+      favicon_url: entry.favicon || getFaviconUrl(dom),
+      last_active: entry.lastActive || Date.now()
+    });
+  }
+  return merged;
+}
+
 function renderTimeTrackingTab(data) {
   let stats;
 
   if (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.domain_distribution)) {
     const historyDays = Math.max(1, dataHubAnalytics.total_tracked_days || 1);
     const firstTrackedDate = dataHubAnalytics.first_tracked_date || dataHubAnalytics.query_date || formatYMD(new Date());
+    const todayStr = (data && data.todayStr) || formatYMD(new Date());
+    const localDomains = (data && data.activityData && data.activityData.domains) || null;
 
-    // Filter raw domain distributions by selectedDomainCategory before aggregating
-    const rawTodayList = (Array.isArray(dataHubAnalytics.domain_distribution) ? dataHubAnalytics.domain_distribution : []).filter(d => {
+    // Merge Data Hub distribution with live local activityData, then filter by selectedDomainCategory
+    const rawTodayList = mergeHubListWithLocalActivity(dataHubAnalytics.domain_distribution, localDomains, todayStr, true).filter(d => {
       const isInternal = isInternalDomain(d.domain);
       if (selectedDomainCategory === 'web' && isInternal) return false;
       if (selectedDomainCategory === 'internal' && !isInternal) return false;
       return true;
     });
 
-    const rawAllTimeList = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0
+    const allTimeBase = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0)
       ? dataHubAnalytics.all_time_domain_distribution
-      : (dataHubAnalytics.domain_distribution || [])).filter(d => {
+      : (dataHubAnalytics.domain_distribution || []);
+    const rawAllTimeList = mergeHubListWithLocalActivity(allTimeBase, localDomains, todayStr, false).filter(d => {
       const isInternal = isInternalDomain(d.domain);
       if (selectedDomainCategory === 'web' && isInternal) return false;
       if (selectedDomainCategory === 'internal' && !isInternal) return false;

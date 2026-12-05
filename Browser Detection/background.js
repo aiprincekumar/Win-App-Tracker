@@ -1229,6 +1229,8 @@ function ensureStorageLoaded() {
 
 let saveStorageTimeout = null;
 let isSaving = false;
+let pendingStorageSave = false;
+let pendingStartupAnchorMs = 0;
 
 /**
  * Debounced and immediate persistent flush to chrome.storage.local
@@ -2592,7 +2594,10 @@ async function handleAutoPauseOnTabChange(newActiveOrCreatedTabId) {
  */
 async function saveStorageData() {
   if (!isStorageLoaded) return;
-  if (isSaving) return;
+  if (isSaving) {
+    pendingStorageSave = true;
+    return;
+  }
   isSaving = true;
   try {
     activityData.lastUpdated = Date.now();
@@ -2621,6 +2626,10 @@ async function saveStorageData() {
     console.error('[MediaSentinel] Error saving storage:', e);
   } finally {
     isSaving = false;
+    if (pendingStorageSave) {
+      pendingStorageSave = false;
+      scheduleStorageSave(true);
+    }
   }
 }
 
@@ -3099,6 +3108,7 @@ function commitActiveInterval() {
   const commitEndMs = (validSec === elapsedSec) ? (prevStart + validSec * 1000) : now;
   recordForegroundSeconds(activeDomain, validSec, commitEndMs, prevStart);
   intervalStartTime = commitEndMs;
+  scheduleStorageSave(true);
 
   if (_TimestampReconciliation && browserAPI && activeDomain) {
     _TimestampReconciliation.updateActiveSession(browserAPI, {
@@ -3224,7 +3234,10 @@ function clearTrackedActiveDomain() {
  */
 function activateTrackedDomainSession(newDomain, isNewSession) {
   activeDomain = newDomain;
-  intervalStartTime = Date.now();
+  const now = Date.now();
+  const anchorMs = pendingStartupAnchorMs;
+  pendingStartupAnchorMs = 0;
+  intervalStartTime = (typeof anchorMs === 'number' && anchorMs > 0 && anchorMs <= now) ? anchorMs : now;
   const today = getTodayDateString();
   if (!activityData.domains[activeDomain]) {
     activityData.domains[activeDomain] = {
@@ -3323,8 +3336,9 @@ async function handleWindowFocusRestore(windowId, focusAt) {
       activeTabAudible = Boolean(tabs[0].audible);
       const rawUrl = _ForegroundTrackingGuard ? _ForegroundTrackingGuard.extractTabCandidateUrl(tabs[0]) : (tabs[0].url || tabs[0].pendingUrl || '');
       const domain = (rawUrl && !matchesTrackingBlacklist(rawUrl)) ? extractDomain(rawUrl) : null;
+      const prevDomain = activeDomain;
       switchActiveDomain(domain, false);
-      if (domain && activeDomain === domain) intervalStartTime = anchorAt;
+      if (domain && activeDomain === domain && (wasBlurred || prevDomain !== domain)) intervalStartTime = anchorAt;
       return;
     }
     const emptyPopupKeep = _ForegroundTrackingGuard ? _ForegroundTrackingGuard.isNonClobberWindow(win ? { ...win, tabs: win.tabs || [] } : null) : nonClobber;
@@ -6507,7 +6521,11 @@ async function initializeActiveTabOnStartup() {
     const blacklisted = rawUrl && matchesTrackingBlacklist(rawUrl);
     const domain = (!blacklisted && rawUrl) ? extractDomain(rawUrl) : null;
     const isNewSession = Boolean(domain && prevSession?.domain !== domain);
+    pendingStartupAnchorMs = (domain && prevSession?.domain === domain && prevSession.isBrowserFocused !== false && prevSession.isUserActive !== false)
+      ? Number(prevSession.lastCommittedTime || prevSession.lastHeartbeat || 0)
+      : 0;
     switchActiveDomain(domain, isNewSession);
+    pendingStartupAnchorMs = 0;
     return;
   }
   const nonClobber = _ForegroundTrackingGuard ? _ForegroundTrackingGuard.isNonClobberWindow(lastWin) : (lastWin?.type === 'devtools');

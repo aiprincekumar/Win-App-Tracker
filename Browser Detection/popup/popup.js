@@ -1065,7 +1065,8 @@ function formatCenterTime(totalSeconds) {
     return `${hours}h ${String(minutes).padStart(2, '0')}m`;
   }
   if (minutes > 0) {
-    return `${minutes}m`;
+    const remSec = sec % 60;
+    return remSec > 0 ? `${minutes}m ${remSec}s` : `${minutes}m`;
   }
   return `${sec}s`;
 }
@@ -1347,23 +1348,72 @@ function getDomainSecondsForMode(d, mode = selectedTrackingMode) {
 }
 
 /**
+ * Merges SQLite Data Hub domain rows with live local activityData so active
+ * session seconds flushed by background.js are never hidden by Data Hub lag.
+ */
+function mergeHubListWithLocalActivity(hubList, localDomains, todayStr, isToday) {
+  const base = Array.isArray(hubList) ? hubList : [];
+  if (!localDomains || typeof localDomains !== 'object') return base;
+  const seen = new Set();
+  const merged = base.map((d) => {
+    const dom = d && d.domain;
+    if (!dom) return d;
+    seen.add(dom);
+    const entry = localDomains[dom];
+    if (!entry) return d;
+    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+    if (!src) return d;
+    const localComb = isToday ? (src.seconds || 0) : (src.totalSeconds || 0);
+    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
+    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    return {
+      ...d,
+      foreground_seconds: Math.max(typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || 0), localFg),
+      background_media_seconds: Math.max(typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0), localBg),
+      combined_seconds: Math.max(typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0), localComb)
+    };
+  });
+  for (const [dom, entry] of Object.entries(localDomains)) {
+    if (seen.has(dom) || !entry) continue;
+    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+    const localComb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
+    if (localComb <= 0) continue;
+    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
+    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    merged.push({
+      domain: dom,
+      foreground_seconds: localFg,
+      background_media_seconds: localBg,
+      combined_seconds: localComb,
+      session_count: (isToday ? src.sessions : entry.sessionCount) || 1,
+      favicon_url: entry.favicon || getFaviconUrl(dom),
+      last_active: entry.lastActive || Date.now()
+    });
+  }
+  return merged;
+}
+
+/**
  * Extracts list of domains with duration and session stats based on active temporal tab
  */
 function processDomainStats(data, tabType) {
-  // 1. Standalone SQLite Data Hub Mode (Source of Truth when Connected)
+  // 1. Standalone SQLite Data Hub Mode (Source of Truth when Connected, merged with live local deltas)
   if (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.domain_distribution)) {
     const historyDays = Math.max(1, dataHubAnalytics.total_tracked_days || 1);
+    const todayStr = (data && data.todayStr) || getTodayDateString();
+    const localDomains = (data && data.activityData && data.activityData.domains) || null;
 
-    const todayRawList = (Array.isArray(dataHubAnalytics.domain_distribution) ? dataHubAnalytics.domain_distribution : []).filter(d => {
+    const todayRawList = mergeHubListWithLocalActivity(dataHubAnalytics.domain_distribution, localDomains, todayStr, true).filter(d => {
       const isInternal = isInternalDomain(d.domain);
       if (selectedDomainCategory === 'web' && isInternal) return false;
       if (selectedDomainCategory === 'internal' && !isInternal) return false;
       return true;
     });
 
-    const allTimeRawList = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0
+    const allTimeBase = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0)
       ? dataHubAnalytics.all_time_domain_distribution
-      : (dataHubAnalytics.domain_distribution || [])).filter(d => {
+      : (dataHubAnalytics.domain_distribution || []);
+    const allTimeRawList = mergeHubListWithLocalActivity(allTimeBase, localDomains, todayStr, false).filter(d => {
       const isInternal = isInternalDomain(d.domain);
       if (selectedDomainCategory === 'web' && isInternal) return false;
       if (selectedDomainCategory === 'internal' && !isInternal) return false;
@@ -1666,8 +1716,11 @@ function renderStatsPills(data) {
   const dailyStats = processDomainStats(data, 'daily');
 
   if (dataHubConnected && dataHubAnalytics) {
-    todaySeconds = (typeof dataHubAnalytics.today_seconds === 'number')
+    const hubToday = (typeof dataHubAnalytics.today_seconds === 'number')
       ? dataHubAnalytics.today_seconds
+      : todayStats.totalSeconds;
+    todaySeconds = (selectedDomainCategory === 'all')
+      ? Math.max(hubToday, todayStats.totalSeconds)
       : todayStats.totalSeconds;
 
     dailyAvgSeconds = (typeof dataHubAnalytics.daily_average_seconds === 'number')

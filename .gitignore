@@ -91,3 +91,6 @@ $RECYCLE.BIN/
 *.pem
 *.key
 *.cert
+
+# Node dependencies
+node_modules/

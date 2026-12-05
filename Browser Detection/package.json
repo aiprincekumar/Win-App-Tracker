@@ -1,0 +1,20 @@
+{
+  "name": "browser-detection",
+  "version": "1.0.0",
+  "description": "> **Cross-Browser Media Telemetry Detector, Web Activity Time Tracker & Video Detector HUD Bridge**  \r > **Manifest Version:** Manifest V3 (Google Chrome, Microsoft Edge, Brave, Opera, Mozilla Firefox)  \r > **Target Subfolder:** `Browser Detection/`  \r > **WebSocket Bridge:** `ws://127.0.0.1:65432`  \r > **Author:** Atul Verma (`aiprincekumar` / `aiprincekumar010100@gmail.com`)",
+  "main": "background.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

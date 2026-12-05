@@ -271,7 +271,7 @@
       }
     }
     if (typeof ctx.streamActivityDelta === 'function') ctx.streamActivityDelta(domain, wholeSec, false, 'foreground', true);
-    if (typeof ctx.scheduleStorageSave === 'function') ctx.scheduleStorageSave(false);
+    if (typeof ctx.scheduleStorageSave === 'function') ctx.scheduleStorageSave(true);
   }
 
   function resolveActiveSessionPlan(session, lastTime, now) {
@@ -369,8 +369,8 @@
     const lastTime = Guard
       ? Guard.resolveMonotonicLastCommitted(sameDomainSession, context, domain, now)
       : (() => {
-          const base = sameDomainSession?.lastCommittedTime || sameDomainSession?.lastHeartbeat || sameDomainSession?.startTime || now;
           const cur = (context?.activeDomain === domain && typeof context.getIntervalStartTime === 'function') ? (context.getIntervalStartTime() || 0) : 0;
+          const base = sameDomainSession?.lastCommittedTime || sameDomainSession?.lastHeartbeat || sameDomainSession?.startTime || ((cur > 0 && cur <= now) ? cur : now);
           return (cur > base && cur <= now) ? cur : base;
         })();
     const rawElapsedSec = Math.max(0, Math.floor((now - lastTime) / 1000));

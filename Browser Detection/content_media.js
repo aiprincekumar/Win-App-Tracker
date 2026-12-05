@@ -222,7 +222,7 @@
       const now = Date.now();
       const payload = {
         type: 'KEEPALIVE_HEARTBEAT',
-        domain: window.location.hostname,
+        domain: String(window.location.hostname || '').toLowerCase(),
         url: window.location.href,
         visibilityState: typeof document !== 'undefined' ? document.visibilityState : 'visible',
         hasFocus: typeof document !== 'undefined' && document.hasFocus ? document.hasFocus() : true,
@@ -299,7 +299,10 @@
   function handleVisibilityKeepaliveSync() {
     if (isContextInvalidated || !isExtensionContextValid()) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-      if (!isPageInBfcache) connectTrackingKeepalivePort();
+      if (!isPageInBfcache) {
+        lastActivityTimestamp = Date.now();
+        connectTrackingKeepalivePort();
+      }
       return;
     }
     if (keepalivePort) sendTrackingHeartbeat(true);
@@ -338,6 +341,7 @@
   function handleWindowFocusKeepaliveSync() {
     if (isPageInBfcache || isContextInvalidated || !isExtensionContextValid()) return;
     if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    lastActivityTimestamp = Date.now();
     if (!keepalivePort) {
       connectTrackingKeepalivePort();
     } else if (Date.now() - lastHeartbeatSentAt >= 5000) {
@@ -1504,6 +1508,7 @@
   }
 
   function recordUserInteractionActivity(now) {
+    const prevActivityTs = lastActivityTimestamp;
     lastActivityTimestamp = now;
     lastLocalInteraction = now;
     lastThrottledTick = now;
@@ -1513,7 +1518,7 @@
     } else if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       if (!keepalivePort) {
         connectTrackingKeepalivePort();
-      } else if (now - lastHeartbeatSentAt >= 15000) {
+      } else if (now - lastHeartbeatSentAt >= 15000 || now - prevActivityTs >= 15000) {
         sendTrackingHeartbeat(false);
       }
     }

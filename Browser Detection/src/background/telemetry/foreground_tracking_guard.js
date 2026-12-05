@@ -55,16 +55,16 @@
    * @returns {number}
    */
   function resolveMonotonicLastCommitted(sameDomainSession, context, domain, now) {
+    const ctxStart = (context?.activeDomain === domain && typeof context.getIntervalStartTime === 'function')
+      ? (context.getIntervalStartTime() || 0)
+      : 0;
     const sessionLast = sameDomainSession?.lastCommittedTime ||
       sameDomainSession?.lastHeartbeat ||
       sameDomainSession?.lastHeartbeatTime ||
       sameDomainSession?.startTime ||
-      now;
-    if (context?.activeDomain === domain && typeof context.getIntervalStartTime === 'function') {
-      const ctxStart = context.getIntervalStartTime() || 0;
-      if (ctxStart > sessionLast && ctxStart <= now) {
-        return ctxStart;
-      }
+      ((ctxStart > 0 && ctxStart <= now) ? ctxStart : now);
+    if (ctxStart > sessionLast && ctxStart <= now) {
+      return ctxStart;
     }
     return sessionLast;
   }
