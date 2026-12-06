@@ -431,6 +431,143 @@ async function runBlackoutTests() {
   assert(popupCode.includes("const btnPip = document.getElementById('btnCtrlPip');"));
   console.log('  ✅ All other 7 media controls confirmed 100% intact');
 
+  // ---------------------------------------------------------------------------
+  // Test 8: YouTube ytd-watch-flexy[fullscreen] Blackout Regression Guard
+  // ---------------------------------------------------------------------------
+  console.log('\nTest 8: YouTube ytd-watch-flexy[fullscreen] Blackout Regression Guard');
+  {
+    const mockClassList = () => {
+      const classes = new Set();
+      return {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c)
+      };
+    };
+    const flexyAttrs = {};
+    const mockFlexy = {
+      tagName: 'YTD-WATCH-FLEXY',
+      setAttribute: (k, v) => { flexyAttrs[k] = String(v); },
+      removeAttribute: (k) => { delete flexyAttrs[k]; },
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(flexyAttrs, k)
+    };
+    const makeEl = (tag, id = '') => ({
+      tagName: tag,
+      nodeType: 1,
+      id,
+      className: '',
+      classList: mockClassList(),
+      style: {},
+      firstChild: null,
+      setAttribute: () => {},
+      appendChild: () => {},
+      removeChild: () => {},
+      contains: () => false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      matches: () => false
+    });
+    const mockMoviePlayer = makeEl('DIV', 'movie_player');
+    const mockDocYT = {
+      documentElement: { ...makeEl('HTML'), getAttribute: () => null, setAttribute: () => {} },
+      body: makeEl('BODY'),
+      head: makeEl('HEAD'),
+      fullscreenElement: null,
+      getElementById: (id) => (id === 'movie_player' ? mockMoviePlayer : null),
+      querySelector: (sel) => {
+        if (sel === 'ytd-watch-flexy, ytd-watch-grid') return mockFlexy;
+        if (sel === '#movie_player' || sel === '.html5-video-player') return mockMoviePlayer;
+        return null;
+      },
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(tag.toUpperCase()),
+      createElementNS: (_ns, tag) => makeEl(tag.toUpperCase()),
+      addEventListener: () => {}
+    };
+    const sandboxYT = {
+      window: { document: mockDocYT, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+      document: mockDocYT,
+      globalThis: {},
+      HTMLElement: class {},
+      navigator: { userActivation: { isActive: false } },
+      Date, parseInt, String, Boolean, clearTimeout, setTimeout,
+      MutationObserver: class { observe() {} disconnect() {} },
+      Event: class { constructor(type) { this.type = type; } },
+      CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } }
+    };
+    sandboxYT.globalThis = sandboxYT.window;
+    vm.createContext(sandboxYT);
+    vm.runInContext(fsCode, sandboxYT);
+
+    const entered = sandboxYT.window.__SentinelFullscreenController.enterWebFullscreen(mockMoviePlayer);
+    assert.strictEqual(entered, true, 'enterWebFullscreen must succeed on YouTube movie_player');
+    assert.strictEqual(mockMoviePlayer.classList.contains('sentinel-web-fullscreen'), true);
+    assert.strictEqual(mockFlexy.hasAttribute('fullscreen'), false, 'Must NOT set fullscreen attr on ytd-watch-flexy during Web Fullscreen (hides #columns/#player)');
+
+    const imwCode = fs.readFileSync(path.join(baseDir, 'inject_main_world.js'), 'utf8');
+    assert(!cmCode.includes("flexy.setAttribute('fullscreen'"), 'content_media.js must NOT set flexy fullscreen attr');
+    assert(!imwCode.includes("flexy.setAttribute('fullscreen'"), 'inject_main_world.js must NOT set flexy fullscreen attr');
+    console.log('  ✅ ytd-watch-flexy[fullscreen] NOT set during Web Fullscreen across all scripts');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 9: OS Window Fullscreen Promotion & State Restoration Guard
+  // ---------------------------------------------------------------------------
+  console.log('\nTest 9: OS Window Fullscreen Promotion & State Restoration Guard');
+  {
+    const bgCode = fs.readFileSync(path.join(baseDir, 'background.js'), 'utf8');
+    assert(bgCode.includes('SENTINEL_WINDOW_FULLSCREEN'), 'background.js must handle SENTINEL_WINDOW_FULLSCREEN');
+    assert(bgCode.includes('sentinelFullscreenPrevState'), 'background.js must save and restore previous window state');
+    assert(fsCode.includes('SENTINEL_WINDOW_FULLSCREEN'), 'fullscreen_controller.js must emit SENTINEL_WINDOW_FULLSCREEN');
+    assert(fsCode.includes('promoteWindow: true'), 'enterNativeFullscreen fallback must pass promoteWindow: true');
+    assert(!bgCode.includes('nextState'), 'background.js must not use nextState (preserves F11 guard)');
+
+    const sentMsgs = [];
+    const mockClassList = () => {
+      const classes = new Set();
+      return { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) };
+    };
+    const makeEl = (tag, id = '') => ({
+      tagName: tag, nodeType: 1, id, className: '', classList: mockClassList(), style: {}, firstChild: null,
+      setAttribute: () => {}, appendChild: () => {}, removeChild: () => {}, contains: () => false,
+      addEventListener: () => {}, removeEventListener: () => {}, matches: () => false
+    });
+    const mockPlayer = makeEl('DIV', 'movie_player');
+    mockPlayer.requestFullscreen = () => Promise.reject(new Error('NotAllowedError'));
+    const mockDoc = {
+      documentElement: { ...makeEl('HTML'), getAttribute: () => null, setAttribute: () => {} },
+      body: makeEl('BODY'), head: makeEl('HEAD'), fullscreenElement: null,
+      getElementById: (id) => (id === 'movie_player' ? mockPlayer : null),
+      querySelector: (sel) => (sel === '#movie_player' || sel === '.html5-video-player' ? mockPlayer : null),
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(tag.toUpperCase()),
+      createElementNS: (_ns, tag) => makeEl(tag.toUpperCase()),
+      addEventListener: () => {}
+    };
+    const sandboxPromo = {
+      window: { document: mockDoc, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+      document: mockDoc, globalThis: {}, HTMLElement: class {},
+      navigator: { userActivation: { isActive: false } },
+      chrome: { runtime: { sendMessage: (m) => { sentMsgs.push(m); return Promise.resolve(); } } },
+      Date, parseInt, String, Boolean, clearTimeout, setTimeout,
+      MutationObserver: class { observe() {} disconnect() {} },
+      Event: class { constructor(type) { this.type = type; } },
+      CustomEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } }
+    };
+    sandboxPromo.globalThis = sandboxPromo.window;
+    vm.createContext(sandboxPromo);
+    vm.runInContext(fsCode, sandboxPromo);
+
+    await sandboxPromo.window.__SentinelFullscreenController.enterNativeFullscreen(mockPlayer);
+    assert(sentMsgs.some(m => m.type === 'SENTINEL_WINDOW_FULLSCREEN' && m.action === 'enter'),
+      'Fallback from enterNativeFullscreen must send SENTINEL_WINDOW_FULLSCREEN enter');
+
+    sandboxPromo.window.__SentinelFullscreenController.exitWebFullscreen();
+    assert(sentMsgs.some(m => m.type === 'SENTINEL_WINDOW_FULLSCREEN' && m.action === 'exit'),
+      'exitWebFullscreen must send SENTINEL_WINDOW_FULLSCREEN exit');
+    console.log('  ✅ SENTINEL_WINDOW_FULLSCREEN enter/exit IPC verified');
+  }
+
   console.log('\n🎉 ALL FULLSCREEN BLACKOUT & MULTI-FRAME TARGETING TESTS PASSED (100% SUCCESS)!\n');
 }
 

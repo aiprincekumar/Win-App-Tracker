@@ -107,6 +107,11 @@
 - **Export JSON:** एक क्लिक में अपनी पूरी ब्राउज़िंग एक्टिविटी को JSON फ़ाइल में डाउनलोड करें।
 - **Clear Data:** जब चाहें एक क्लिक में हिस्ट्री रीसेट करें।
 
+### 5. पॉपअप फुलस्क्रीन एवं ब्लैक-स्क्रीन रोकथाम (Popup Fullscreen & Blackout Prevention)
+- **OS-Level Window Fullscreen Promotion:** पॉपअप कंट्रोल (`#btnCtrlFullscreen`) से फुलस्क्रीन टॉगल करने पर जब `navigator.userActivation` सक्रिय नहीं होता, तब `fullscreen_controller.js` वेब फुलस्क्रीन के साथ `background.js` को `SENTINEL_WINDOW_FULLSCREEN` संदेश भेजकर `chrome.windows.update(winId, { state: 'fullscreen' })` के माध्यम से पूर्ण OS-स्तर (edge-to-edge) फुलस्क्रीन सक्रिय करता है।
+- **Window State Restoration:** पॉपअप बटन, ऑन-वीडियो बटन, या `Escape` कुंजी से बाहर निकलने पर विंडो की पिछली स्थिति (`normal` / `maximized`) स्वतः पुनर्स्थापित हो जाती है।
+- **YouTube Blackout & Unavailable Tooltip Fix:** CSS Web Fullscreen के दौरान `ytd-watch-flexy[fullscreen]` सेट न करके `#columns`/`#player` को छिपने (`0x0` ब्लैक स्क्रीन) से रोका जाता है, और बिना यूज़र एक्टिवेशन वाले सिंथेटिक क्लिक पर `.ytp-fullscreen-button` क्लिक को बायपास कर `"Full screen is unavailable"` टूलटिप को रोका जाता है।
+
 ---
 
 ## 🛠️ File Structure Manifest
@@ -114,8 +119,10 @@
 | फ़ाइल का नाम | उद्देश्य |
 | :--- | :--- |
 | `manifest.json` | Manifest V3 कॉन्फ़िगरेशन, परमिशन्स और आइकन मैपिंग |
-| `background.js` | सर्विस वर्कर: टाइम ट्रैकिंग, आइडल डिटेक्शन, वेबसॉकेट क्लाइंट |
+| `background.js` | सर्विस वर्कर: टाइम ट्रैकिंग, आइडल डिटेक्शन, वेबसॉकेट क्लाइंट, विंडो फुलस्क्रीन प्रमोशन/रिस्टोर |
+| `fullscreen_controller.js` | मॉड्यूलर फुलस्क्रीन कंट्रोलर: नेटिव + Web Fullscreen, क्रॉस-वर्ल्ड लॉक, पॉपअप विंडो प्रमोशन |
 | `content_media.js` | इन-पेज स्क्रिप्ट: DOM म्यूटेशन, HTML5 मीडिया इवेंट्स, रिज़ॉल्यूशन |
+| `inject_main_world.js` | मेन-वर्ल्ड इंजेक्शन: YouTube प्लेयर API ब्रिज, क्वालिटी/स्पीड/फुलस्क्रीन नियंत्रण |
 | `popup/popup.html` | ग्लासमोर्फिक यूआई स्ट्रक्चर (डोनट चार्ट, टैब्स, डोमेन लिस्ट) |
 | `popup/popup.css` | डार्क साइबर-ग्लास स्टाइलिंग और एनिमेशन्स |
 | `popup/popup.js` | एसवीजी डोनट कैलकुलेशन, टैब स्विचिंग और रियल-टाइम रिफ्रेश |

@@ -1830,10 +1830,7 @@
         }
         const moviePlayer = document.getElementById('movie_player');
         if (moviePlayer) moviePlayer.classList.add('ytp-fullscreen');
-        const flexy = document.querySelector('ytd-watch-flexy, ytd-watch-grid');
-        if (flexy) {
-          try { flexy.setAttribute('fullscreen', ''); } catch (_) {}
-        }
+        // Do NOT set ytd-watch-flexy[fullscreen] during CSS Web Fullscreen (hides #columns/#player -> 0x0 blackout)
         window.dispatchEvent(new Event('resize'));
         return true;
       }

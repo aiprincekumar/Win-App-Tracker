@@ -5262,9 +5262,42 @@ function handleMediaStateChangedMessage(message, sender, sendResponse) {
 }
 
 // Message Handling from Content Scripts and Popup
+const sentinelFullscreenPrevState = new Map();
+
 browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || (!message.type && !message.action)) return;
   const msgType = message.action || message.type;
+
+  // Promote/restore OS-level window fullscreen when popup triggers Web Fullscreen fallback
+  if (message.type === 'SENTINEL_WINDOW_FULLSCREEN') {
+    const winId = sender && sender.tab ? sender.tab.windowId : null;
+    if (winId != null && browserAPI.windows && typeof browserAPI.windows.get === 'function' && typeof browserAPI.windows.update === 'function') {
+      if (message.action === 'enter') {
+        browserAPI.windows.get(winId, (win) => {
+          if (browserAPI.runtime.lastError || !win) return;
+          if (win.state !== 'fullscreen') {
+            sentinelFullscreenPrevState.set(winId, win.state || 'normal');
+            browserAPI.windows.update(winId, { state: 'fullscreen' }, () => {
+              void browserAPI.runtime.lastError;
+            });
+          }
+        });
+      } else if (message.action === 'exit' && sentinelFullscreenPrevState.has(winId)) {
+        const prevState = sentinelFullscreenPrevState.get(winId);
+        sentinelFullscreenPrevState.delete(winId);
+        browserAPI.windows.get(winId, (win) => {
+          if (browserAPI.runtime.lastError || !win) return;
+          if (win.state === 'fullscreen') {
+            browserAPI.windows.update(winId, { state: prevState || 'normal' }, () => {
+              void browserAPI.runtime.lastError;
+            });
+          }
+        });
+      }
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
 
   // Media state reported from content script
   if (message.type === 'MEDIA_STATE_CHANGED') {

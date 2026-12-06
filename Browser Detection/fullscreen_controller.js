@@ -473,9 +473,28 @@
   }
 
   /**
+   * Notifies extension background to promote/restore OS window fullscreen
+   * when native requestFullscreen() is unavailable (e.g. popup trigger without userActivation).
+   */
+  function notifyWindowFullscreen(action) {
+    try {
+      const rt = (typeof chrome !== 'undefined' && chrome.runtime) ? chrome.runtime
+        : (typeof browser !== 'undefined' && browser.runtime) ? browser.runtime : null;
+      if (rt && typeof rt.sendMessage === 'function') {
+        const res = rt.sendMessage({ type: 'SENTINEL_WINDOW_FULLSCREEN', action });
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+        return;
+      }
+      if (typeof window !== 'undefined' && typeof window.postMessage === 'function') {
+        window.postMessage({ type: '__SENTINEL_WINDOW_FULLSCREEN__', action }, '*');
+      }
+    } catch (_) {}
+  }
+
+  /**
    * Guaranteed Web Fullscreen (CSS Viewport Fill)
    */
-  function enterWebFullscreen(targetEl) {
+  function enterWebFullscreen(targetEl, options = {}) {
     if (typeof document === 'undefined') return false;
     ensureStyles();
     const el = getTargetElement(targetEl);
@@ -503,12 +522,15 @@
       moviePlayer.classList.add('ytp-fullscreen');
     }
 
-    const flexy = document.querySelector('ytd-watch-flexy, ytd-watch-grid');
-    if (flexy) {
-      try { flexy.setAttribute('fullscreen', ''); } catch (_) {}
-    }
+    // Do NOT set ytd-watch-flexy[fullscreen] during CSS Web Fullscreen:
+    // YouTube's ytd-watch-flexy[fullscreen] rules hide #columns and #player (display: none)
+    // unless YouTube itself reparents #ytd-player into #full-bleed-container during native fullscreen,
+    // which otherwise collapses #movie_player and <video> to 0x0 and leaves a black screen.
 
     isWebFullscreenActive = true;
+    if (options && options.promoteWindow) {
+      notifyWindowFullscreen('enter');
+    }
     updateFloatingButtonIcon();
     showOSD('Web Fullscreen', '⛶');
 
@@ -550,6 +572,7 @@
     }
 
     isWebFullscreenActive = false;
+    notifyWindowFullscreen('exit');
     updateFloatingButtonIcon();
     showOSD('Exit Fullscreen', '⛶');
 
@@ -615,7 +638,7 @@
             return true;
           }
         } catch (_) {
-          return enterWebFullscreen(target);
+          return enterWebFullscreen(target, { promoteWindow: true });
         }
       } else if (typeof target.webkitRequestFullscreen === 'function') {
         try {
@@ -630,12 +653,12 @@
             return true;
           }
         } catch (_) {
-          return enterWebFullscreen(target);
+          return enterWebFullscreen(target, { promoteWindow: true });
         }
       }
     }
 
-    return enterWebFullscreen(targetEl || el);
+    return enterWebFullscreen(targetEl || el, { promoteWindow: true });
   }
 
   /**
@@ -723,6 +746,14 @@
           exitFullscreen();
         } else {
           enterWebFullscreen();
+        }
+      } else if (e.isTrusted === false && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.isActive) {
+        if (acquireLock()) {
+          if (isFullscreenActive()) {
+            exitFullscreen();
+          } else {
+            enterWebFullscreen(null, { promoteWindow: true });
+          }
         }
       } else {
         toggle();
@@ -818,9 +849,15 @@
       }
     });
 
-    // Top-frame cross-frame message listener for iframe fullscreen delegation
+    // Top-frame cross-frame message listener for iframe fullscreen delegation & MAIN-world relay
     window.addEventListener('message', (event) => {
-      if (!event.data || event.data.type !== '__SENTINEL_IFRAME_FULLSCREEN__') return;
+      if (!event.data) return;
+      if (event.data.type === '__SENTINEL_WINDOW_FULLSCREEN__' &&
+          typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+        notifyWindowFullscreen(event.data.action);
+        return;
+      }
+      if (event.data.type !== '__SENTINEL_IFRAME_FULLSCREEN__') return;
       if (window.self === window.top) {
         toggle();
       }
