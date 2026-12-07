@@ -50,7 +50,7 @@ const rawModernNoCat = {
       'mail.google.com': { seconds: 600, sessionCount: 2 },
       'docs.google.com': { seconds: 1200, sessionCount: 3 },
       'chrome://extensions': { seconds: 300, sessionCount: 1 },
-      'Dashboard': { seconds: 450, sessionCount: 2 }
+      'dashboard': { seconds: 450, sessionCount: 2 }
     }
   }
 };
@@ -66,7 +66,8 @@ assert.strictEqual(byDomModern['github.com'], 'work', 'github.com must resolve t
 assert.strictEqual(byDomModern['mail.google.com'], 'utility', 'mail.google.com must resolve to utility');
 assert.strictEqual(byDomModern['docs.google.com'], 'utility', 'docs.google.com must resolve to utility');
 assert.strictEqual(byDomModern['chrome://extensions'], 'utility', 'chrome://extensions must resolve to utility');
-assert.strictEqual(byDomModern['Dashboard'], 'utility', 'Dashboard must resolve to utility');
+assert.strictEqual(byDomModern['dashboard'], 'utility', 'dashboard must resolve to utility');
+assert.strictEqual(byDomModern['Dashboard'], undefined, 'Legacy Dashboard key must not be produced');
 
 // Items array without .category
 const rawItemsNoCat = {
@@ -215,6 +216,8 @@ assert(fullDigestTbody.includes('badge-cat-learning'), 'generateExecutiveDigestH
 assert(fullDigestTbody.includes('badge-cat-social'), 'generateExecutiveDigestHtml must render social pill');
 assert(fullDigestTbody.includes('badge-cat-utility'), 'generateExecutiveDigestHtml must render utility pill');
 assert(!fullDigestTbody.includes('badge-cat-entertainment'), 'Overridden youtube.com must not render entertainment badge');
+assert(fullDigestTbody.includes('badge-internal') && fullDigestTbody.includes('⚙️ Internal'), 'Digest must render ⚙️ Internal badge for dashboard');
+assert(!fullDigestTbody.includes('🧩 Dashboard') && !fullDigestTbody.includes('>Dashboard<'), 'Digest must NOT render 🧩 Dashboard badge or Dashboard row');
 
 console.log('  ✅ Direct renderDomainRows and generateExecutiveDigestHtml resolve and render exact badges\n');
 

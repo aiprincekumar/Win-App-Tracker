@@ -65,8 +65,8 @@
         parsed.protocol === 'moz-extension:' ||
         parsed.protocol === 'extension:'
       ) {
-        if (parsed.pathname && parsed.pathname.includes('dashboard')) {
-          return 'Dashboard';
+        if (parsed.pathname && parsed.pathname.toLowerCase().includes('dashboard')) {
+          return 'dashboard';
         }
         return 'Extension';
       }

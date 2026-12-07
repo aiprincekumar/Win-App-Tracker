@@ -119,25 +119,32 @@
       if (!query) return [];
       const q = query.toLowerCase();
       const matched = [];
+      const seenLower = new Set();
       const opts = this.options || {};
       const data = opts.dashboardData || (typeof dashboardData !== 'undefined' ? dashboardData : null);
       const hubData = opts.dataHubAnalytics || (typeof dataHubAnalytics !== 'undefined' ? dataHubAnalytics : null);
+      const rawCandidates = [];
 
       if (data && data.activityData && data.activityData.domains) {
-        Object.keys(data.activityData.domains).forEach((dom) => {
-          if (dom.toLowerCase().includes(q) && !matched.includes(dom)) {
-            matched.push(dom);
-          }
-        });
+        rawCandidates.push(...Object.keys(data.activityData.domains));
       }
 
       if (hubData && Array.isArray(hubData.domain_distribution)) {
         hubData.domain_distribution.forEach((d) => {
-          if (d && d.domain && d.domain.toLowerCase().includes(q) && !matched.includes(d.domain)) {
-            matched.push(d.domain);
-          }
+          if (d && d.domain) rawCandidates.push(d.domain);
         });
       }
+
+      rawCandidates.forEach((rawDom) => {
+        const canon = (global.DomainCanonicalizer && typeof global.DomainCanonicalizer.canonicalizeTrackedDomainKey === 'function')
+          ? global.DomainCanonicalizer.canonicalizeTrackedDomainKey(rawDom)
+          : (String(rawDom || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : String(rawDom || '').trim());
+        const low = canon.toLowerCase();
+        if (low && low.includes(q) && !seenLower.has(low)) {
+          seenLower.add(low);
+          matched.push(canon);
+        }
+      });
 
       const switchTabFn = opts.switchTab || (typeof switchTab === 'function' ? switchTab : () => {});
 

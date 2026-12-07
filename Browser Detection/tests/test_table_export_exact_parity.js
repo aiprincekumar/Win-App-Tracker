@@ -39,7 +39,7 @@ const mockTelemetry = {
         lastActive: 1732453600000,
         favicon: 'https://www.youtube.com/s/desktop/favicons/favicon.ico'
       },
-      'Dashboard': {
+      'dashboard': {
         seconds: 900,
         sessionCount: 3,
         foregroundSeconds: 900,
@@ -116,7 +116,8 @@ assert(htmlOutput.includes('class="domain-cell"'), 'Must render domain cell cont
 assert(htmlOutput.includes('class="domain-fav"'), 'Must render domain favicon image');
 assert(htmlOutput.includes('class="domain-name-text"'), 'Must render domain name span');
 assert(htmlOutput.includes('github.com'), 'Must render domain github.com');
-assert(htmlOutput.includes('badge-extension') && htmlOutput.includes('🧩 Dashboard'), 'Must render extension badge for Dashboard');
+assert(htmlOutput.includes('badge-internal') && htmlOutput.includes('⚙️ Internal'), 'Must render internal badge for dashboard');
+assert(!htmlOutput.includes('🧩 Dashboard') && !htmlOutput.includes('>Dashboard<'), 'Must NOT render 🧩 Dashboard badge or Dashboard row');
 
 // Category badge pill
 assert(htmlOutput.includes('badge-cat-work') && (htmlOutput.includes('Work &amp; Dev') || htmlOutput.includes('Work & Dev')), 'Must render Work & Dev category badge');
@@ -208,9 +209,11 @@ assert.strictEqual(github.category, 'work', 'category must be preserved');
 assert.strictEqual(github.isInternal, false, 'isInternal must be false');
 assert(Number(github.ratioPercent) > 0, 'ratioPercent must be computed');
 
-const dash = norm.sortedDomains.find(d => d.domain === 'Dashboard');
-assert(dash, 'Dashboard must exist in sortedDomains');
-assert.strictEqual(dash.isInternal, true, 'Dashboard isInternal must be true');
+const dash = norm.sortedDomains.find(d => d.domain === 'dashboard');
+assert(dash, 'dashboard must exist in sortedDomains');
+assert.strictEqual(dash.isInternal, true, 'dashboard isInternal must be true');
+assert.strictEqual(dash.category, 'utility', 'dashboard category must be utility');
+assert(!norm.sortedDomains.some(d => d.domain === 'Dashboard'), 'Legacy Dashboard key must not exist in sortedDomains');
 
 // Pre-computed items array normalizer
 const itemsDataset = {

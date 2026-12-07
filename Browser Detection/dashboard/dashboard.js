@@ -95,6 +95,7 @@ function getResolvedVisualizer() {
 
 const _BackupHubDigest = (typeof globalThis !== 'undefined' && globalThis.BackupHubDigestFeature) ? globalThis.BackupHubDigestFeature : _safeRequire('./src/dashboard/features/backup_hub_digest_feature.js', '../src/dashboard/features/backup_hub_digest_feature.js');
 const _WellbeingBlacklist = (typeof globalThis !== 'undefined' && globalThis.WellbeingBlacklistFeature) ? globalThis.WellbeingBlacklistFeature : _safeRequire('./src/dashboard/features/wellbeing_blacklist_feature.js', '../src/dashboard/features/wellbeing_blacklist_feature.js');
+const _DomainCanonicalizer = typeof DomainCanonicalizer !== 'undefined' ? DomainCanonicalizer : _safeRequire('../src/shared/domain_canonicalizer.js', './src/shared/domain_canonicalizer.js');
 
 if (typeof window !== 'undefined') {
   window.__SentinelDashboardModules = {
@@ -3006,8 +3007,31 @@ function mergeDomainDayStats(historyMap, dom, dateStr, dayStats) {
 function aggregateDomainsHistoryMap(domains) {
   const historyMap = {};
   if (!domains || typeof domains !== 'object') return historyMap;
+  const canonMod = (typeof _DomainCanonicalizer !== 'undefined' && _DomainCanonicalizer)
+    || (typeof DomainCanonicalizer !== 'undefined' && DomainCanonicalizer)
+    || null;
+  const favFn = typeof getFaviconUrl === 'function' ? getFaviconUrl : null;
+  let canonicalDomains = domains;
+  if (canonMod && typeof canonMod.coalesceDomainMap === 'function') {
+    canonicalDomains = canonMod.coalesceDomainMap(domains, favFn);
+  } else {
+    canonicalDomains = {};
+    for (const [k, v] of Object.entries(domains)) {
+      if (!v || !v.days) continue;
+      const low = String(k).trim().toLowerCase();
+      const canon = low === 'dashboard' ? 'dashboard' : (low === 'extension' ? 'Extension' : String(k).trim());
+      const cur = canonicalDomains[canon];
+      if (!cur) {
+        canonicalDomains[canon] = { ...v, days: { ...v.days } };
+      } else {
+        for (const [ds, d] of Object.entries(v.days)) {
+          if (!cur.days[ds] || (d && (d.seconds || 0) > (cur.days[ds].seconds || 0))) cur.days[ds] = d;
+        }
+      }
+    }
+  }
 
-  for (const [dom, dObj] of Object.entries(domains)) {
+  for (const [dom, dObj] of Object.entries(canonicalDomains)) {
     if (!dObj || !dObj.days) continue;
     for (const [dateStr, dayStats] of Object.entries(dObj.days)) {
       mergeDomainDayStats(historyMap, dom, dateStr, dayStats);
@@ -6865,8 +6889,25 @@ function processTimeTrackingData(actData, temporalMode, todayStr) {
   let totalTrackedSec = 0, todayTotalSec = 0;
   const processedList = [];
   const params = { temporalMode, todayStr, datesList, isRangeMode, historyDays, rawHistoryDays };
+  const canonMod = (typeof _DomainCanonicalizer !== 'undefined' && _DomainCanonicalizer)
+    || (typeof DomainCanonicalizer !== 'undefined' && DomainCanonicalizer)
+    || null;
+  const favFn = typeof getFaviconUrl === 'function' ? getFaviconUrl : null;
+  let canonicalDomains = actData.domains;
+  if (canonMod && typeof canonMod.coalesceDomainMap === 'function') {
+    canonicalDomains = canonMod.coalesceDomainMap(actData.domains, favFn);
+  } else {
+    canonicalDomains = {};
+    for (const [k, v] of Object.entries(actData.domains)) {
+      if (!v || typeof v !== 'object') continue;
+      const low = String(k).trim().toLowerCase();
+      const canon = low === 'dashboard' ? 'dashboard' : (low === 'extension' ? 'Extension' : String(k).trim());
+      const cur = canonicalDomains[canon];
+      if (!cur || (v.totalSeconds || 0) > (cur.totalSeconds || 0)) canonicalDomains[canon] = v;
+    }
+  }
 
-  for (const [domainName, domainObj] of Object.entries(actData.domains)) {
+  for (const [domainName, domainObj] of Object.entries(canonicalDomains)) {
     const res = processDomainItem(domainName, domainObj, params);
     if (!res) continue;
     totalTrackedSec += res.targetTotalSec;
@@ -6898,7 +6939,7 @@ function processTimeTrackingData(actData, temporalMode, todayStr) {
 }
 
 function getFaviconUrl(domain) {
-  if (!domain || domain.includes(':')) return '../icons/icon32.png';
+  if (!domain || domain.includes(':') || isInternalDomain(domain)) return '../icons/icon32.png';
   return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`;
 }
 
@@ -7001,41 +7042,68 @@ function updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr) {
 
 function mergeHubListWithLocalActivity(hubList, localDomains, todayStr, isToday) {
   const base = Array.isArray(hubList) ? hubList : [];
-  if (!localDomains || typeof localDomains !== 'object') return base;
+  const localByKey = {};
+  if (localDomains && typeof localDomains === 'object') {
+    for (const [rawDom, entry] of Object.entries(localDomains)) {
+      const key = String(rawDom || '').trim().toLowerCase();
+      if (!key || !entry || typeof entry !== 'object') continue;
+      const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+      const comb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
+      const fg = src && typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : comb;
+      const bg = src && typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+      const sess = (src && (isToday ? src.sessions : entry.sessionCount)) || 1;
+      const trimmed = String(rawDom || '').trim();
+      const canon = key === 'dashboard' ? 'dashboard' : (key === 'extension' ? 'Extension' : trimmed);
+      const prev = localByKey[key];
+      if (!prev) {
+        localByKey[key] = { domain: canon, comb, fg, bg, sessions: sess, favicon: entry.favicon || '', lastActive: entry.lastActive || 0 };
+      } else {
+        prev.comb = Math.max(prev.comb, comb);
+        prev.fg = Math.max(prev.fg, fg);
+        prev.bg = Math.max(prev.bg, bg);
+        prev.sessions = Math.max(prev.sessions, sess);
+        if (!prev.favicon && entry.favicon) prev.favicon = entry.favicon;
+        prev.lastActive = Math.max(prev.lastActive, entry.lastActive || 0);
+      }
+    }
+  }
+  const merged = [];
+  const mergedByKey = {};
   const seen = new Set();
-  const merged = base.map((d) => {
+  for (let i = 0; i < base.length; i++) {
+    const d = base[i];
     const dom = d && d.domain;
-    if (!dom) return d;
-    seen.add(dom);
-    const entry = localDomains[dom];
-    if (!entry) return d;
-    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
-    if (!src) return d;
-    const localComb = isToday ? (src.seconds || 0) : (src.totalSeconds || 0);
-    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
-    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
-    return {
-      ...d,
-      foreground_seconds: Math.max(typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || 0), localFg),
-      background_media_seconds: Math.max(typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0), localBg),
-      combined_seconds: Math.max(typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0), localComb)
-    };
-  });
-  for (const [dom, entry] of Object.entries(localDomains)) {
-    if (seen.has(dom) || !entry) continue;
-    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
-    const localComb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
-    if (localComb <= 0) continue;
-    const localFg = typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : localComb;
-    const localBg = typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    const key = String(dom || '').trim().toLowerCase();
+    if (!key) continue;
+    const trimmed = String(dom || '').trim();
+    const canon = key === 'dashboard' ? 'dashboard' : (key === 'extension' ? 'Extension' : trimmed);
+    const loc = localByKey[key];
+    const fg = Math.max(typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || 0), loc ? loc.fg : 0);
+    const bg = Math.max(typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0), loc ? loc.bg : 0);
+    const comb = Math.max(typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0), loc ? loc.comb : 0);
+    if (!seen.has(key)) {
+      seen.add(key);
+      mergedByKey[key] = { ...d, domain: canon, foreground_seconds: fg, background_media_seconds: bg, combined_seconds: comb };
+      merged.push(mergedByKey[key]);
+    } else {
+      const existing = mergedByKey[key];
+      existing.foreground_seconds = Math.max(existing.foreground_seconds || 0, fg);
+      existing.background_media_seconds = Math.max(existing.background_media_seconds || 0, bg);
+      existing.combined_seconds = Math.max(existing.combined_seconds || 0, comb);
+    }
+  }
+  for (const key of Object.keys(localByKey)) {
+    const loc = localByKey[key];
+    if (seen.has(key) || !loc || loc.comb <= 0) continue;
+    seen.add(key);
     merged.push({
-      domain: dom,
-      foreground_seconds: localFg,
-      background_media_seconds: localBg,
-      combined_seconds: localComb,
-      session_count: (isToday ? src.sessions : entry.sessionCount) || 1,
-      favicon_url: entry.favicon || getFaviconUrl(dom),
-      last_active: entry.lastActive || Date.now()
+      domain: loc.domain,
+      foreground_seconds: loc.fg,
+      background_media_seconds: loc.bg,
+      combined_seconds: loc.comb,
+      session_count: loc.sessions || 1,
+      favicon_url: loc.favicon || getFaviconUrl(loc.domain),
+      last_active: loc.lastActive || Date.now()
     });
   }
   return merged;
@@ -7480,8 +7548,10 @@ function renderDomainTable(items) {
     tdDomain.className = 'col-domain';
     const cellDiv = document.createElement('div');
     cellDiv.className = 'domain-cell';
+    const domLower = String(it.domain || '').toLowerCase();
+    const displayDomain = domLower === 'dashboard' ? 'dashboard' : (domLower === 'extension' ? 'Extension' : (it.domain || ''));
     const favImg = document.createElement('img');
-    favImg.src = it.favicon || '../icons/icon32.png';
+    favImg.src = isInternal ? '../icons/icon32.png' : (it.favicon || '../icons/icon32.png');
     favImg.alt = '';
     favImg.className = 'domain-fav';
     favImg.addEventListener('error', () => {
@@ -7489,15 +7559,15 @@ function renderDomainTable(items) {
     }, { once: true });
     const nameSpan = document.createElement('span');
     nameSpan.className = 'domain-name-text';
-    nameSpan.textContent = it.domain || '';
+    nameSpan.textContent = displayDomain;
     cellDiv.appendChild(favImg);
     cellDiv.appendChild(nameSpan);
 
-    if (it.domain === 'Dashboard' || it.domain === 'Extension') {
+    if (domLower === 'extension') {
       const extBadge = document.createElement('span');
       extBadge.className = 'badge-tag badge-extension';
-      extBadge.title = 'Extension Dashboard';
-      extBadge.textContent = `🧩 ${it.domain}`;
+      extBadge.title = 'Extension Page';
+      extBadge.textContent = '🧩 Extension';
       cellDiv.appendChild(extBadge);
     } else if (isInternal) {
       const internalBadge = document.createElement('span');
@@ -7512,9 +7582,9 @@ function renderDomainTable(items) {
     tdCategory.className = 'col-category';
     const catSelect = document.createElement('select');
     catSelect.className = 'domain-cat-select';
-    catSelect.setAttribute('data-domain', it.domain || '');
-    catSelect.setAttribute('aria-label', `Select category for ${it.domain || ''}`);
-    const currentCat = typeof getDomainCategory === 'function' ? getDomainCategory(it.domain) : 'utility';
+    catSelect.setAttribute('data-domain', displayDomain);
+    catSelect.setAttribute('aria-label', `Select category for ${displayDomain}`);
+    const currentCat = typeof getDomainCategory === 'function' ? getDomainCategory(displayDomain) : 'utility';
     const catOptions = [
       { id: 'work', label: t('cat_work') || 'Work & Dev' },
       { id: 'learning', label: t('cat_learning') || 'Learning' },
@@ -7531,7 +7601,7 @@ function renderDomainTable(items) {
     });
     catSelect.addEventListener('change', (e) => {
       if (typeof handleCategoryOverride === 'function') {
-        handleCategoryOverride(it.domain, e.target.value);
+        handleCategoryOverride(displayDomain, e.target.value);
       }
     });
     tdCategory.appendChild(catSelect);
@@ -9224,21 +9294,33 @@ class OmniCommandPaletteController {
     if (!query) return [];
     const q = query.toLowerCase();
     const matched = [];
+    const seenLower = new Set();
+    const rawCandidates = [];
 
     if (typeof dashboardData !== 'undefined' && dashboardData && dashboardData.activityData) {
-      Object.keys(dashboardData.activityData).forEach(dom => {
-        if (dom.toLowerCase().includes(q) && !matched.includes(dom)) {
-          matched.push(dom);
-        }
-      });
+      const srcDomains = dashboardData.activityData.domains || dashboardData.activityData;
+      rawCandidates.push(...Object.keys(srcDomains));
     }
 
     if (typeof dataHubAnalytics !== 'undefined' && dataHubAnalytics && Array.isArray(dataHubAnalytics.domain_distribution)) {
       dataHubAnalytics.domain_distribution.forEach(d => {
-        if (d && d.domain && d.domain.toLowerCase().includes(q) && !matched.includes(d.domain)) {
-          matched.push(d.domain);
-        }
+        if (d && d.domain) rawCandidates.push(d.domain);
       });
+    }
+
+    const canonMod = (typeof _DomainCanonicalizer !== 'undefined' && _DomainCanonicalizer)
+      || (typeof DomainCanonicalizer !== 'undefined' && DomainCanonicalizer)
+      || null;
+    for (const rawDom of rawCandidates) {
+      const lowRaw = String(rawDom || '').trim().toLowerCase();
+      const canon = (canonMod && typeof canonMod.canonicalizeTrackedDomainKey === 'function')
+        ? canonMod.canonicalizeTrackedDomainKey(rawDom)
+        : (lowRaw === 'dashboard' ? 'dashboard' : (lowRaw === 'extension' ? 'Extension' : String(rawDom || '').trim()));
+      const low = canon.toLowerCase();
+      if (low && low.includes(q) && !seenLower.has(low)) {
+        seenLower.add(low);
+        matched.push(canon);
+      }
     }
 
     return matched.slice(0, 5).map(domain => ({

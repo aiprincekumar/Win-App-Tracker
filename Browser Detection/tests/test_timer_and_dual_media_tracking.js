@@ -109,8 +109,8 @@ console.log('\nTest 2: extractDomain & Internal Schemes Identification');
         parsed.protocol === 'moz-extension:' ||
         parsed.protocol === 'extension:'
       ) {
-        if (parsed.pathname && parsed.pathname.includes('dashboard')) {
-          return 'Dashboard';
+        if (parsed.pathname && parsed.pathname.toLowerCase().includes('dashboard')) {
+          return 'dashboard';
         }
         return 'Extension';
       }
@@ -147,8 +147,8 @@ console.log('\nTest 2: extractDomain & Internal Schemes Identification');
   assert.strictEqual(isInternalDomain('[::1]:8080'), true);
 
   // Extension Dashboard
-  assert.strictEqual(extractDomain('chrome-extension://abcdefghijklm/dashboard/dashboard.html'), 'Dashboard');
-  assert.strictEqual(isInternalDomain('Dashboard'), true);
+  assert.strictEqual(extractDomain('chrome-extension://abcdefghijklm/dashboard/dashboard.html'), 'dashboard');
+  assert.strictEqual(isInternalDomain('dashboard'), true);
 
   // Extension generic page
   assert.strictEqual(extractDomain('chrome-extension://abcdefghijklm/options.html'), 'Extension');
@@ -165,7 +165,7 @@ console.log('\nTest 2: extractDomain & Internal Schemes Identification');
 
   console.log('  ✅ Web domains correctly extracted and marked non-internal');
   console.log('  ✅ Localhost & 127.0.0.1 addresses correctly marked internal');
-  console.log('  ✅ Extension dashboard returns "Dashboard" and is marked internal');
+  console.log('  ✅ Extension dashboard returns "dashboard" and is marked internal');
   console.log('  ✅ Browser internal schemes (newtab, chrome://, edge://, about:) classified accurately');
 }
 
@@ -216,16 +216,16 @@ console.log('\nTest 3: Stuck Active Tab Timer Fix Simulation');
   }
 
   const t1 = Date.now();
-  // 1. User switches to Dashboard (newDomain = 'Dashboard')
-  switchActiveDomain('Dashboard', t1);
-  assert.strictEqual(activeDomain, 'Dashboard');
+  // 1. User switches to dashboard (newDomain = 'dashboard')
+  switchActiveDomain('dashboard', t1);
+  assert.strictEqual(activeDomain, 'dashboard');
   assert.strictEqual(activityData.domains['127.0.0.1'].totalSeconds, 55, 'Committed 5s to 127.0.0.1 on switch');
 
   // 2. User spends 10 seconds on the dashboard
   const t2 = t1 + 10000;
   commitActiveInterval(t2);
-  assert.strictEqual(activityData.domains['127.0.0.1'].totalSeconds, 55, 'NO time leaked to 127.0.0.1 while viewing Dashboard!');
-  assert.strictEqual(activityData.domains['Dashboard'].totalSeconds, 10, 'Time accumulated on Dashboard instead of previous domain');
+  assert.strictEqual(activityData.domains['127.0.0.1'].totalSeconds, 55, 'NO time leaked to 127.0.0.1 while viewing dashboard!');
+  assert.strictEqual(activityData.domains['dashboard'].totalSeconds, 10, 'Time accumulated on dashboard instead of previous domain');
 
   // 3. User switches to untracked/blank tab (newDomain = null)
   const t3 = t2 + 2000;
@@ -316,7 +316,7 @@ console.log('\nTest 5: Category Filtering (Websites Only vs Internal Schemes) & 
     { domain: '127.0.0.1', seconds: 780, isInternal: isInternalDomain('127.0.0.1') },
     { domain: 'youtube.com', seconds: 360, isInternal: isInternalDomain('youtube.com') },
     { domain: 'chatgpt.com', seconds: 60, isInternal: isInternalDomain('chatgpt.com') },
-    { domain: 'Dashboard', seconds: 60, isInternal: isInternalDomain('Dashboard') },
+    { domain: 'dashboard', seconds: 60, isInternal: isInternalDomain('dashboard') },
     { domain: 'chrome://settings', seconds: 30, isInternal: isInternalDomain('chrome://settings') },
     { domain: 'localhost:8000', seconds: 120, isInternal: isInternalDomain('localhost:8000') }
   ];
@@ -348,15 +348,15 @@ console.log('\nTest 5: Category Filtering (Websites Only vs Internal Schemes) & 
 
   // 3. Internal Only
   const internalStats = computeStats(allItems, 'internal');
-  assert.strictEqual(internalStats.items.length, 4, 'Internal must include 127.0.0.1, Dashboard, chrome://settings, localhost:8000');
+  assert.strictEqual(internalStats.items.length, 4, 'Internal must include 127.0.0.1, dashboard, chrome://settings, localhost:8000');
   assert.strictEqual(internalStats.totalSec, 990, 'Internal total must be 780 + 60 + 30 + 120 = 990s');
   assert.strictEqual(internalStats.topDomain.domain, '127.0.0.1');
   assert(internalStats.items.every(it => it.isInternal), 'All items in internalStats must have isInternal === true');
 
-  console.log('  ✅ "Websites Only" filters out 127.0.0.1, localhost, Dashboard, and internal schemes');
+  console.log('  ✅ "Websites Only" filters out 127.0.0.1, localhost, dashboard, and internal schemes');
   console.log('  ✅ Total time drops from 1410s (~23.5m) to 420s (7m) in cards and donut');
   console.log('  ✅ Top Domain switches from 127.0.0.1 to youtube.com');
-  console.log('  ✅ "Internal Only" isolates 127.0.0.1, localhost, Dashboard, and chrome://settings');
+  console.log('  ✅ "Internal Only" isolates 127.0.0.1, localhost, dashboard, and chrome://settings');
   console.log('  ✅ "All Pages" accurately includes entire browsing distribution');
 }
 

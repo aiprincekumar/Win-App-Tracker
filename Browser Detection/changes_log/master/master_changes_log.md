@@ -1,9 +1,18 @@
-﻿# Browser Detection - Master Changes Log (Universal Rule 6)
+﻿ Browser Detection - Master Changes Log (Universal Rule 6)
 
 > **Project:** Web Activity & Media Sentinel (`c:\Users\Atul Verma\Desktop\Win App Tracker\Browser Detection`)  
 > **Maintainer:** Atul Verma (`aiprincekumar` / `aiprincekumar010100@gmail.com`)
 
 ---
+
+## [2026-12-08 02:12:00 IST] `DASHDBL001` — `TASK-DASHBOARD-DOUBLE-TIME-COUNTING-001`
+- **Authorization Token:** `AUTH-MGR-20261208-DASHDBL-QA1` / `AUTH-MGR-20261208-DASHDBL-SYNC1`
+- **Type:** `fix(telemetry)` — Canonical `'dashboard'` Tracking, Legacy `'Dashboard'` Coalescing & Monotonic Polling Floor
+- **Summary:**
+  - Created `src/shared/domain_canonicalizer.js` (`178` L, `7,697` B, `BOM=True`) and updated `src/shared/formatters.js` (`145` L), `background.js` (`6,977` L), `dashboard/dashboard.html` (`2,776` L), `dashboard/dashboard.js` (`13,375` L), `popup/popup.html` (`1,387` L), `src/popup/tabs/tab_tracking.js` (`477` L `< 500`), `src/dashboard/components/domain_table.js` (`373` L, zero `innerHTML`), `src/dashboard/features/backup_hub_digest_feature.js` (`2,636` L), and `src/dashboard/palette/omni_palette.js` (`388` L) to track, store, merge, and render the extension dashboard strictly under lowercase `'dashboard'` (`⚙️ Internal` / `⚙️ Int`), removing separate `'Dashboard'` / `'🧩 Dashboard'` entries completely and coalescing legacy `'Dashboard'` keys into `'dashboard'` via `Math.max` (while keeping `'Extension'` / `🧩 Extension` for non-dashboard extension pages).
+  - Added `applyMonotonicSessionAnchor` in `src/background/telemetry/foreground_tracking_guard.js` (`157` L) and enforced a `getIntervalStartTime()` monotonic floor in `src/background/telemetry/timestamp_reconciliation.js` (`480` L `< 500`, `24,562` B `< 24,576`) during rapid 1.5s Dashboard `GET_DASHBOARD_DATA` polling while keeping **0 diff lines** in `commitBackgroundMediaDelta`/`trackMediaSession`/`finalizeMediaSession`.
+  - Authored 6-battery `tests/test_dashboard_double_time_counting.js` (`477` L, `24,348` B) and aligned `tests/test_timer_and_dual_media_tracking.js`, `tests/test_table_export_exact_parity.js`, and `tests/test_export_domain_category_parity.js`; certified `GRADE_A_PLUS` (**137/137 PASSED** in `node run_all_tests.js`, `463.03s`, `exit 0`; `6/6` in `test_dashboard_double_time_counting.js`, `exit 0`; `14/14` `node --check` PASS; `16/16` single UTF-8 BOM; `0` `'Dashboard'`/`'🧩 Dashboard'` occurrences in dashboard/popup JS; `0` `gitleaks` leaks across 346 commits & `--no-git`).
+- **Entry Record:** [`entries/2026-12-08/change_DASHDBL001_2026-12-08_02-12-00.md`](../entries/2026-12-08/change_DASHDBL001_2026-12-08_02-12-00.md)
 
 ## [2026-11-26 03:46:00 IST] `BFCACHE001` — `TASK-BFCACHE-PORT-LASTERROR-FIX-001`
 - **Authorization Token:** `AUTH-MGR-20261126-BFCACHE-LASTERROR-001` / `AUTH-MGR-20261126-BFCACHE-QA-001`

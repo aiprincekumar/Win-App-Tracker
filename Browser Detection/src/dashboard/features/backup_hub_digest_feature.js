@@ -22,6 +22,10 @@
   const SNAPSHOT_INDEX_KEY = 'sentinel_snapshot_index';
   const MAX_ROLLING_SNAPSHOTS = 7;
   const DEFAULT_SQLITE_HUB_URL = 'ws://127.0.0.1:65433';
+  let _DomainCanonicalizer = (global && global.DomainCanonicalizer) || null;
+  if (!_DomainCanonicalizer && typeof require === 'function') {
+    try { _DomainCanonicalizer = require('../../shared/domain_canonicalizer.js'); } catch (_) {}
+  }
 
   // CRC32 Lookup Table & Polynomial (0xEDB88320)
   const CRC32_TABLE = new Uint32Array(256);
@@ -625,28 +629,35 @@
    * Normalizes pre-computed items array into domain totals.
    */
   function normalizeFromItems(itemsArray, categoryCtx = null) {
-    let totalActiveSeconds = 0;
     const domainTotals = {};
     for (let i = 0; i < itemsArray.length; i++) {
       const item = itemsArray[i];
       if (!item || !item.domain) continue;
       const sec = Number(item.computedSeconds !== undefined ? item.computedSeconds : (item.totalSeconds !== undefined ? item.totalSeconds : (item.seconds || 0)));
-      totalActiveSeconds += sec;
-      const dom = String(item.domain);
-      if (!domainTotals[dom]) domainTotals[dom] = createDomainTotal(item, categoryCtx, dom);
-      else if (item.category) domainTotals[dom].category = resolveDomainCategory(dom, item.category, categoryCtx);
-      domainTotals[dom].activeTime += sec;
-      domainTotals[dom].sessions += Number(item.sessions || item.sessionCount || 1);
-      domainTotals[dom].foregroundSeconds += Number(item.foregroundSeconds || item.foreground_seconds || 0);
-      domainTotals[dom].backgroundMediaSeconds += Number(item.backgroundMediaSeconds || item.background_media_seconds || 0);
-      if (item.favicon && !domainTotals[dom].favicon) domainTotals[dom].favicon = item.favicon;
-      if (item.lastActive) {
-        const itemTs = (typeof item.lastActive === 'string') ? new Date(item.lastActive).getTime() : Number(item.lastActive);
-        domainTotals[dom].lastActive = Math.max(domainTotals[dom].lastActive || 0, itemTs);
-      }
-      if (item.isInternal !== undefined) domainTotals[dom].isInternal = Boolean(item.isInternal);
-      if (item.ratioPercent !== undefined && !domainTotals[dom].ratioPercent) domainTotals[dom].ratioPercent = item.ratioPercent;
+      const rawDom = String(item.domain).trim();
+      const lowDom = rawDom.toLowerCase();
+      const dom = (_DomainCanonicalizer && typeof _DomainCanonicalizer.canonicalizeTrackedDomainKey === 'function')
+        ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(rawDom)
+        : (lowDom === 'dashboard' ? 'dashboard' : (lowDom === 'extension' ? 'Extension' : rawDom));
+      if (!dom) continue;
+      const base = createDomainTotal(item, categoryCtx, dom);
+      const itemTs = item.lastActive ? ((typeof item.lastActive === 'string') ? new Date(item.lastActive).getTime() : Number(item.lastActive)) : 0;
+      const nextRec = {
+        ...base,
+        activeTime: sec,
+        sessions: Number(item.sessions || item.sessionCount || 1),
+        foregroundSeconds: Number(item.foregroundSeconds || item.foreground_seconds || 0),
+        backgroundMediaSeconds: Number(item.backgroundMediaSeconds || item.background_media_seconds || 0),
+        favicon: item.favicon || null,
+        lastActive: itemTs || null,
+        isInternal: item.isInternal !== undefined ? Boolean(item.isInternal) : base.isInternal,
+        ratioPercent: item.ratioPercent !== undefined ? item.ratioPercent : null
+      };
+      domainTotals[dom] = (_DomainCanonicalizer && typeof _DomainCanonicalizer.mergeDigestDomainTotal === 'function')
+        ? _DomainCanonicalizer.mergeDigestDomainTotal(domainTotals[dom], nextRec)
+        : (domainTotals[dom] || nextRec);
     }
+    const totalActiveSeconds = Object.values(domainTotals).reduce((acc, v) => acc + (v.activeTime || 0), 0);
     return { totalActiveSeconds, domainTotals };
   }
 
@@ -692,29 +703,32 @@
    * Normalizes modern activityData.domains dictionary.
    */
   function normalizeFromDomains(domainsObj, selectedDateRange, categoryCtx = null) {
-    let totalActiveSeconds = 0;
     const domainTotals = {};
     const rangeSet = selectedDateRange ? (selectedDateRange instanceof Set ? selectedDateRange : new Set(Array.isArray(selectedDateRange) ? selectedDateRange : [selectedDateRange])) : null;
-    const doms = Object.keys(domainsObj);
-
-    for (let i = 0; i < doms.length; i++) {
-      const dom = doms[i];
-      const entry = domainsObj[dom];
+    for (const [rawDom, entry] of Object.entries(domainsObj)) {
       if (!entry) continue;
+      const lowDom = String(rawDom || '').trim().toLowerCase();
+      const canon = (_DomainCanonicalizer && typeof _DomainCanonicalizer.canonicalizeTrackedDomainKey === 'function')
+        ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(rawDom)
+        : (lowDom === 'dashboard' ? 'dashboard' : (lowDom === 'extension' ? 'Extension' : String(rawDom || '').trim()));
+      if (!canon) continue;
       const { sec, sessions, fgSec, bgSec, lastActive } = extractDomainSeconds(entry, rangeSet);
       if (sec <= 0) continue;
-      totalActiveSeconds += sec;
-      domainTotals[dom] = {
+      const nextRec = {
         activeTime: sec,
         sessions,
-        category: resolveDomainCategory(dom, entry.category, categoryCtx),
+        category: resolveDomainCategory(canon, entry.category, categoryCtx),
         foregroundSeconds: fgSec > 0 ? fgSec : Number(entry.foregroundSeconds || entry.foreground_seconds || sec),
         backgroundMediaSeconds: bgSec > 0 ? bgSec : Number(entry.backgroundMediaSeconds || entry.background_media_seconds || 0),
         favicon: entry.favicon || entry.favicon_url || null,
         lastActive: lastActive || entry.lastActive || entry.last_active || null,
-        isInternal: Boolean(entry.isInternal || (dom.includes('://') || dom.startsWith('chrome-') || dom.startsWith('edge-') || dom === 'Dashboard' || dom === 'Extension'))
+        isInternal: Boolean(entry.isInternal || (canon.includes('://') || canon.startsWith('chrome-') || canon.startsWith('edge-') || canon === 'dashboard' || canon === 'Extension' || canon === 'newtab'))
       };
+      domainTotals[canon] = (_DomainCanonicalizer && typeof _DomainCanonicalizer.mergeDigestDomainTotal === 'function')
+        ? _DomainCanonicalizer.mergeDigestDomainTotal(domainTotals[canon], nextRec)
+        : (domainTotals[canon] || nextRec);
     }
+    const totalActiveSeconds = Object.values(domainTotals).reduce((acc, v) => acc + (v.activeTime || 0), 0);
     return { totalActiveSeconds, domainTotals };
   }
 
@@ -722,20 +736,37 @@
    * Accumulates domain metrics for a legacy day object.
    */
   function accumulateLegacyDomains(domains, domainTotals, categoryCtx = null) {
-    const doms = Object.keys(domains);
-    for (let i = 0; i < doms.length; i++) {
-      const dom = doms[i];
-      const d = domains[dom];
+    const dayByCanon = {};
+    for (const [rawDom, d] of Object.entries(domains)) {
       if (!d) continue;
-      if (!domainTotals[dom]) domainTotals[dom] = createDomainTotal(d, categoryCtx, dom);
-      else if (d.category) domainTotals[dom].category = resolveDomainCategory(dom, d.category, categoryCtx);
+      const lowDom = String(rawDom || '').trim().toLowerCase();
+      const canon = (_DomainCanonicalizer && typeof _DomainCanonicalizer.canonicalizeTrackedDomainKey === 'function')
+        ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(rawDom)
+        : (lowDom === 'dashboard' ? 'dashboard' : (lowDom === 'extension' ? 'Extension' : String(rawDom || '').trim()));
+      if (!canon) continue;
       const sec = Number(d.activeTime || d.seconds || 0);
-      domainTotals[dom].activeTime += sec;
-      domainTotals[dom].sessions += Number(d.sessions || 1);
-      domainTotals[dom].foregroundSeconds += Number(d.foregroundSeconds || d.foreground_seconds || sec);
-      domainTotals[dom].backgroundMediaSeconds += Number(d.backgroundMediaSeconds || d.background_media_seconds || 0);
-      if (d.favicon && !domainTotals[dom].favicon) domainTotals[dom].favicon = d.favicon;
-      if (d.lastActive) domainTotals[dom].lastActive = Math.max(domainTotals[dom].lastActive || 0, Number(d.lastActive));
+      const nextEntry = {
+        d,
+        activeTime: sec,
+        sessions: Number(d.sessions || 1),
+        foregroundSeconds: Number(d.foregroundSeconds || d.foreground_seconds || sec),
+        backgroundMediaSeconds: Number(d.backgroundMediaSeconds || d.background_media_seconds || 0),
+        favicon: d.favicon || null,
+        lastActive: Number(d.lastActive || 0)
+      };
+      dayByCanon[canon] = (_DomainCanonicalizer && typeof _DomainCanonicalizer.mergeDigestDomainTotal === 'function')
+        ? _DomainCanonicalizer.mergeDigestDomainTotal(dayByCanon[canon], nextEntry)
+        : (dayByCanon[canon] || nextEntry);
+    }
+    for (const [canon, entry] of Object.entries(dayByCanon)) {
+      if (!domainTotals[canon]) domainTotals[canon] = createDomainTotal(entry.d, categoryCtx, canon);
+      else if (entry.d.category) domainTotals[canon].category = resolveDomainCategory(canon, entry.d.category, categoryCtx);
+      domainTotals[canon].activeTime += entry.activeTime;
+      domainTotals[canon].sessions += entry.sessions;
+      domainTotals[canon].foregroundSeconds += entry.foregroundSeconds;
+      domainTotals[canon].backgroundMediaSeconds += entry.backgroundMediaSeconds;
+      if (entry.favicon && !domainTotals[canon].favicon) domainTotals[canon].favicon = entry.favicon;
+      if (entry.lastActive) domainTotals[canon].lastActive = Math.max(domainTotals[canon].lastActive || 0, entry.lastActive);
     }
   }
 
@@ -945,15 +976,20 @@
    * Renders domain name, favicon, and scheme/extension badge for Table 1.
    */
   function renderDomainCellHtml(d) {
-    const dom = escapeHtml(d.domain || '');
-    const isInternal = Boolean(d.isInternal || (dom.includes('://') || dom.startsWith('chrome-') || dom.startsWith('edge-')));
+    const rawDom = String(d.domain || '');
+    const domLower = rawDom.toLowerCase();
+    const displayDom = domLower === 'dashboard' ? 'dashboard' : (domLower === 'extension' ? 'Extension' : rawDom);
+    const dom = escapeHtml(displayDom);
+    const isInternal = Boolean(d.isInternal || domLower === 'dashboard' || domLower === 'extension' || domLower === 'newtab' || (displayDom.includes('://') || displayDom.startsWith('chrome-') || displayDom.startsWith('edge-')));
     let badgeHtml = '';
-    if (dom === 'Dashboard' || dom === 'Extension') {
-      badgeHtml = `<span class="badge-tag badge-extension" title="Extension Dashboard">🧩 ${dom}</span>`;
+    if (domLower === 'extension') {
+      badgeHtml = `<span class="badge-tag badge-extension" title="Extension Page">🧩 Extension</span>`;
     } else if (isInternal) {
       badgeHtml = `<span class="badge-tag badge-internal" title="Internal Browser Scheme">⚙️ Internal</span>`;
     }
-    const favSrc = d.favicon ? escapeHtml(d.favicon) : `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d.domain || '')}&sz=32`;
+    const favSrc = isInternal
+      ? '../icons/icon32.png'
+      : (d.favicon ? escapeHtml(d.favicon) : `https://www.google.com/s2/favicons?domain=${encodeURIComponent(displayDom)}&sz=32`);
     return `<div class="domain-cell">
       <img src="${favSrc}" alt="" class="domain-fav" onerror="this.style.display='none'"/>
       <span class="domain-name-text">${dom}</span>

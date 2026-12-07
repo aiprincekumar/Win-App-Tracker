@@ -336,7 +336,8 @@
         return null;
       }
 
-      const plan = resolveReconciliationPlan(session, context, now);
+      const effSession = Guard?.applyMonotonicSessionAnchor ? Guard.applyMonotonicSessionAnchor(session, context, now) : session;
+      const plan = resolveReconciliationPlan(effSession, context, now);
       if (plan.creditedSeconds > 0) {
         creditDomainTime(context, session.domain, plan.creditedSeconds, now, { startMs: plan.creditStartMs, endMs: plan.creditEndMs });
         const curAnchor = typeof context.getIntervalStartTime === 'function' ? (context.getIntervalStartTime() || 0) : 0;

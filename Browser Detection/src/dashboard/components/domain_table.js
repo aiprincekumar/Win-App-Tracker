@@ -49,8 +49,9 @@
     const t = typeof options.t === 'function' ? options.t : (k, arg) => (arg !== undefined ? `${arg} sessions` : k);
     const isInternalDomain = typeof options.isInternalDomain === 'function' ? options.isInternalDomain : () => false;
 
-    const isInternal = Boolean(it.isInternal || isInternalDomain(it.domain));
     const domainLower = String(it.domain || '').toLowerCase();
+    const displayDomain = domainLower === 'dashboard' ? 'dashboard' : (domainLower === 'extension' ? 'Extension' : (it.domain || ''));
+    const isInternal = Boolean(it.isInternal || isInternalDomain(displayDomain));
 
     // Check Star / Pin State (Feature 7)
     const starredList = Array.isArray(options.starredDomains) ? options.starredDomains : [];
@@ -58,11 +59,11 @@
 
     // Check Domain Notes / Annotation (Feature 7)
     const notesMap = (options.domainAnnotations && typeof options.domainAnnotations === 'object') ? options.domainAnnotations : {};
-    const noteText = notesMap[domainLower] || notesMap[it.domain] || it.note || '';
+    const noteText = notesMap[domainLower] || notesMap[displayDomain] || notesMap[it.domain] || it.note || '';
     const hasNote = Boolean(noteText && noteText.trim().length > 0);
 
     // Check Budget Status (Feature 8)
-    const budgetStatus = it.budgetStatus || (options.getBudgetStatus && options.getBudgetStatus(it.domain, it.computedSeconds)) || null;
+    const budgetStatus = it.budgetStatus || (options.getBudgetStatus && options.getBudgetStatus(displayDomain, it.computedSeconds)) || null;
 
     const tr = doc.createElement('tr');
     if (isStarred) {
@@ -80,19 +81,19 @@
     const starBtn = doc.createElement('button');
     starBtn.type = 'button';
     starBtn.className = 'btn-star-domain' + (isStarred ? ' starred' : '');
-    starBtn.setAttribute('data-domain', it.domain || '');
-    starBtn.setAttribute('aria-label', isStarred ? 'Unstar ' + it.domain : 'Star ' + it.domain);
+    starBtn.setAttribute('data-domain', displayDomain);
+    starBtn.setAttribute('aria-label', isStarred ? 'Unstar ' + displayDomain : 'Star ' + displayDomain);
     starBtn.title = isStarred ? 'Pinned to top (Click to unpin)' : 'Click to pin to top';
     starBtn.textContent = '⭐';
     if (typeof options.onToggleStar === 'function') {
       starBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        options.onToggleStar(it.domain);
+        options.onToggleStar(displayDomain);
       });
     }
 
     const favImg = doc.createElement('img');
-    favImg.src = it.favicon || '../icons/icon32.png';
+    favImg.src = isInternal ? '../icons/icon32.png' : (it.favicon || '../icons/icon32.png');
     favImg.alt = '';
     favImg.className = 'domain-fav';
     favImg.addEventListener('error', () => {
@@ -102,21 +103,21 @@
 
     const nameSpan = doc.createElement('span');
     nameSpan.className = 'domain-name-text';
-    nameSpan.textContent = it.domain || '';
+    nameSpan.textContent = displayDomain;
     cellDiv.appendChild(nameSpan);
 
     // Note Action Button (Feature 7)
     const noteBtn = doc.createElement('button');
     noteBtn.type = 'button';
     noteBtn.className = 'btn-domain-note' + (hasNote ? ' has-note' : '');
-    noteBtn.setAttribute('data-domain', it.domain || '');
-    noteBtn.setAttribute('aria-label', hasNote ? 'Edit note for ' + it.domain : 'Add note for ' + it.domain);
+    noteBtn.setAttribute('data-domain', displayDomain);
+    noteBtn.setAttribute('aria-label', hasNote ? 'Edit note for ' + displayDomain : 'Add note for ' + displayDomain);
     noteBtn.title = hasNote ? `Note: ${noteText}` : 'Add project note';
     noteBtn.textContent = '📝';
     if (typeof options.onEditNote === 'function') {
       noteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        options.onEditNote(it.domain);
+        options.onEditNote(displayDomain);
       });
     }
 
@@ -128,11 +129,11 @@
     cellDiv.appendChild(quickActions);
 
     // Badges: Extension, Internal
-    if (it.domain === 'Dashboard' || it.domain === 'Extension') {
+    if (domainLower === 'extension') {
       const extBadge = doc.createElement('span');
       extBadge.className = 'badge-tag badge-extension';
-      extBadge.title = 'Extension Dashboard';
-      extBadge.textContent = `🧩 ${it.domain}`;
+      extBadge.title = 'Extension Page';
+      extBadge.textContent = '🧩 Extension';
       cellDiv.appendChild(extBadge);
     } else if (isInternal) {
       const internalBadge = doc.createElement('span');
@@ -176,8 +177,8 @@
 
     const catSelect = doc.createElement('select');
     catSelect.className = 'domain-cat-select styled-select badge-productivity';
-    catSelect.setAttribute('data-domain', it.domain || '');
-    catSelect.setAttribute('aria-label', `Category for ${it.domain}`);
+    catSelect.setAttribute('data-domain', displayDomain);
+    catSelect.setAttribute('aria-label', `Category for ${displayDomain}`);
 
     const getCategoryFn = typeof options.getDomainCategory === 'function'
       ? options.getDomainCategory
@@ -185,7 +186,7 @@
         ? globalThis.TemporalProductivityFeature.getDomainCategory
         : () => 'work');
 
-    const assignedCat = it.category || getCategoryFn(it.domain, options.domainCategoryOverrides);
+    const assignedCat = it.category || getCategoryFn(displayDomain, options.domainCategoryOverrides);
     if (catSelect.classList && typeof catSelect.classList.add === 'function') {
       catSelect.classList.add(`badge-cat-${assignedCat || 'work'}`);
     } else {
@@ -213,11 +214,11 @@
     if (typeof options.onCategoryChange === 'function') {
       catSelect.addEventListener('change', (e) => {
         catSelect.className = `domain-cat-select styled-select badge-productivity badge-cat-${e.target.value}`;
-        options.onCategoryChange(it.domain, e.target.value);
+        options.onCategoryChange(displayDomain, e.target.value);
       });
     } else if (typeof globalThis !== 'undefined' && typeof globalThis.handleCategoryOverride === 'function') {
       catSelect.addEventListener('change', (e) => {
-        globalThis.handleCategoryOverride(it.domain, e.target.value);
+        globalThis.handleCategoryOverride(displayDomain, e.target.value);
       });
     }
 

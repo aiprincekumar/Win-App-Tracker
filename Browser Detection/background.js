@@ -74,6 +74,7 @@ if (typeof importScripts === 'function' && typeof TimestampReconciliation === 'u
       './src/shared/constants.js',
       './src/shared/contracts.js',
       './src/shared/formatters.js',
+      './src/shared/domain_canonicalizer.js',
       './src/background/config/config_manager.js',
       './src/background/state/state_manager.js',
       './src/background/storage/storage_manager.js',
@@ -106,6 +107,7 @@ if (typeof importScripts === 'function' && typeof TimestampReconciliation === 'u
 const _SharedConstants = typeof SharedConstants !== 'undefined' ? SharedConstants : (typeof require === 'function' ? require('./src/shared/constants.js') : null);
 const _SharedContracts = typeof SharedContracts !== 'undefined' ? SharedContracts : (typeof require === 'function' ? require('./src/shared/contracts.js') : null);
 const _SharedFormatters = typeof SharedFormatters !== 'undefined' ? SharedFormatters : (typeof require === 'function' ? require('./src/shared/formatters.js') : null);
+const _DomainCanonicalizer = typeof DomainCanonicalizer !== 'undefined' ? DomainCanonicalizer : (typeof require === 'function' ? require('./src/shared/domain_canonicalizer.js') : null);
 const _ConfigManager = typeof ConfigManager !== 'undefined' ? ConfigManager : (typeof require === 'function' ? require('./src/background/config/config_manager.js') : null);
 const _StateManager = typeof StateManager !== 'undefined' ? StateManager : (typeof require === 'function' ? require('./src/background/state/state_manager.js') : null);
 const _StorageManager = typeof StorageManager !== 'undefined' ? StorageManager : (typeof require === 'function' ? require('./src/background/storage/storage_manager.js') : null);
@@ -132,6 +134,7 @@ if (typeof globalThis !== 'undefined') {
     SharedConstants: _SharedConstants,
     SharedContracts: _SharedContracts,
     SharedFormatters: _SharedFormatters,
+    DomainCanonicalizer: _DomainCanonicalizer,
     ConfigManager: _ConfigManager,
     StateManager: _StateManager,
     StorageManager: _StorageManager,
@@ -742,6 +745,25 @@ async function connectDataHub() {
       // Notify active views immediately (safe against unhandled promise rejection)
       safeSendRuntimeMessage({ type: 'DATA_HUB_STATUS_CHANGED', connected: true });
 
+      // Flush any queued Studio SQLite sync operations accumulated while offline
+      try {
+        if (browserAPI && browserAPI.storage && browserAPI.storage.local) {
+          browserAPI.storage.local.get(['pending_studio_sync'], (res) => {
+            const pending = res && Array.isArray(res.pending_studio_sync) ? res.pending_studio_sync : [];
+            if (pending.length > 0 && dataHubConnected && dataHubWs && dataHubWs.readyState === WebSocket.OPEN) {
+              sendDataHubMessage({
+                type: 'STUDIO_SQLITE_SYNC',
+                dbTarget: 'studio_vault.db',
+                op: 'batch',
+                entries: pending,
+                timestamp: Date.now()
+              });
+              browserAPI.storage.local.set({ pending_studio_sync: [] });
+            }
+          });
+        }
+      } catch (_) {}
+
       // 2. Start heartbeat timer every 10s (resilient against background throttling)
       if (dataHubHeartbeatInterval) clearInterval(dataHubHeartbeatInterval);
       dataHubHeartbeatInterval = setInterval(() => {
@@ -946,6 +968,7 @@ function syncHourlyBucketsToDataHub(dateStr, hourlyBuckets) {
  * Supports trackingType: 'foreground' | 'background_media'.
  */
 function streamActivityDelta(domain, seconds, isNewSession = false, trackingType = 'foreground') {
+  domain = _DomainCanonicalizer ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(domain) : (String(domain || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : domain);
   if (!domain || seconds <= 0) return;
 
   const todayStr = getTodayDateString();
@@ -1148,8 +1171,8 @@ function extractDomain(url) {
       parsed.protocol === 'moz-extension:' ||
       parsed.protocol === 'extension:'
     ) {
-      if (parsed.pathname && parsed.pathname.includes('dashboard')) {
-        return 'Dashboard';
+      if (parsed.pathname && parsed.pathname.toLowerCase().includes('dashboard')) {
+        return 'dashboard';
       }
       return 'Extension';
     }
@@ -1338,6 +1361,9 @@ function mergePreloadDomainEntry(storedDom, memDom, dom) {
  * Merges stored domain map with any in-memory deltas accumulated before hydration completed.
  */
 function mergeStoredDomainsWithMemory(storedDomains) {
+  if (_DomainCanonicalizer && typeof _DomainCanonicalizer.mergeStoredAndMemoryDomains === 'function') {
+    return _DomainCanonicalizer.mergeStoredAndMemoryDomains(storedDomains, activityData?.domains, mergePreloadDomainEntry);
+  }
   const mergedDomains = { ...storedDomains };
   if (!activityData || !activityData.domains) return mergedDomains;
   for (const [dom, domVal] of Object.entries(activityData.domains)) {
@@ -1350,6 +1376,7 @@ function mergeStoredDomainsWithMemory(storedDomains) {
  * Initializes and loads persistent data from storage with safe deep-merge
  */
 async function loadStorageData() {
+  let needsCanonicalStoragePersist = false;
   try {
     const keys = [
       CONFIG.STORAGE_KEY,
@@ -1383,6 +1410,8 @@ async function loadStorageData() {
     if (res && res[CONFIG.STORAGE_KEY] && typeof res[CONFIG.STORAGE_KEY] === 'object') {
       const stored = res[CONFIG.STORAGE_KEY];
       const storedDomains = (stored.domains && typeof stored.domains === 'object') ? stored.domains : {};
+      const canonKeyFn = _DomainCanonicalizer ? _DomainCanonicalizer.canonicalizeTrackedDomainKey : (k) => (String(k || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : k);
+      needsCanonicalStoragePersist = Object.keys(storedDomains).some((k) => canonKeyFn(k) !== k);
       const mergedDomains = mergeStoredDomainsWithMemory(storedDomains);
 
       activityData = {
@@ -1491,6 +1520,9 @@ async function loadStorageData() {
     console.error('[MediaSentinel] Error loading storage:', e);
   } finally {
     isStorageLoaded = true;
+    if (needsCanonicalStoragePersist) {
+      try { await saveStorageData(); } catch (_) {}
+    }
     try {
       await reconcileTrackingSessionOnStartup();
     } catch (_) {}
@@ -3046,6 +3078,7 @@ function updateMediaHistoryEntry(session, persist = false) {
  * Records whole foreground seconds to activityData and hourly telemetry buckets.
  */
 function recordForegroundSeconds(domain, validSec, now, rangeStartMs) {
+  domain = _DomainCanonicalizer ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(domain) : (String(domain || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : domain);
   if (!domain || !(validSec > 0)) return;
   const endMs = now || Date.now();
   const startMs = (typeof rangeStartMs === 'number' && rangeStartMs < endMs) ? rangeStartMs : (endMs - validSec * 1000);
@@ -3061,6 +3094,7 @@ function recordForegroundSeconds(domain, validSec, now, rangeStartMs) {
       backgroundMediaSeconds: 0,
       sessionCount: 1,
       lastActive: endMs,
+      category: isInternalDomain(domain) ? 'internal' : 'website',
       days: {}
     };
   }
@@ -3233,7 +3267,7 @@ function clearTrackedActiveDomain() {
  * Initializes domain stats and checkpoints a newly activated foreground domain.
  */
 function activateTrackedDomainSession(newDomain, isNewSession) {
-  activeDomain = newDomain;
+  activeDomain = _DomainCanonicalizer ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(newDomain) : (String(newDomain || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : newDomain);
   const now = Date.now();
   const anchorMs = pendingStartupAnchorMs;
   pendingStartupAnchorMs = 0;
@@ -3247,6 +3281,7 @@ function activateTrackedDomainSession(newDomain, isNewSession) {
       backgroundMediaSeconds: 0,
       sessionCount: 1,
       lastActive: intervalStartTime,
+      category: isInternalDomain(activeDomain) ? 'internal' : 'website',
       days: { [today]: { seconds: 0, foregroundSeconds: 0, backgroundMediaSeconds: 0, sessions: 1 } }
     };
     streamActivityDelta(activeDomain, 0, true, 'foreground');
@@ -3575,6 +3610,9 @@ function commitBackgroundMediaDelta(domain, seconds) {
 function switchActiveDomain(newDomain, isNewSession = false) {
   commitActiveInterval();
   flushActiveSessionDelta();
+  if (newDomain) {
+    newDomain = _DomainCanonicalizer ? _DomainCanonicalizer.canonicalizeTrackedDomainKey(newDomain) : (String(newDomain || '').trim().toLowerCase() === 'dashboard' ? 'dashboard' : newDomain);
+  }
 
   if (!newDomain || matchesTrackingBlacklist(newDomain)) {
     clearTrackedActiveDomain();
@@ -4357,6 +4395,15 @@ async function handleRemoteMediaCommandExecution(tabId, command, value, options 
         type: 'MEDIA_CONTROL',
         action: 'set_volume',
         data: { volume: vol, percent: Math.round(vol * 100) }
+      });
+      break;
+    }
+    case 'prev_track':
+    case 'next_track': {
+      safeSendTabMessage(targetId, {
+        type: 'MEDIA_CONTROL',
+        action: command,
+        data: {}
       });
       break;
     }
@@ -5583,7 +5630,11 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
         } else if ((message.action === 'seek_to' || message.action === 'seek_absolute') && message.data) {
           const targetSec = (typeof message.data.positionSeconds === 'number')
             ? message.data.positionSeconds
-            : ((typeof message.data.seconds === 'number') ? message.data.seconds : 0);
+            : ((typeof message.data.seconds === 'number')
+              ? message.data.seconds
+              : ((typeof message.data.value === 'number')
+                ? message.data.value
+                : ((typeof message.data.time === 'number') ? message.data.time : 0)));
           pm.currentTime = Math.max(0, targetSec);
         } else if (message.action === 'seek_percent' && message.data) {
           const dur = (Number(pm.duration) > 0) ? Number(pm.duration) : 0;
@@ -5850,6 +5901,31 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
       detectedBrowser,
       clientId
     });
+    return true;
+  }
+
+  // Forward Studio sub-tab CRUD/batch payloads to studio_vault.db via Data Hub WS (port 65433)
+  if (message.type === 'STUDIO_SQLITE_SYNC' || message.type === 'SYNC_STUDIO_DATA') {
+    if (!dataHubConnected || !dataHubWs || dataHubWs.readyState !== WebSocket.OPEN) {
+      sendResponse({
+        ok: false,
+        success: false,
+        offline: true,
+        error: 'Standalone Data Hub (ws://127.0.0.1:65433) is currently offline.'
+      });
+      return true;
+    }
+    sendDataHubMessage({
+      type: 'STUDIO_SQLITE_SYNC',
+      dbTarget: message.dbTarget || 'studio_vault.db',
+      subTab: message.subTab || 'lab',
+      op: message.op || 'upsert',
+      record: message.record || null,
+      items: Array.isArray(message.items) ? message.items : null,
+      entries: Array.isArray(message.entries) ? message.entries : null,
+      timestamp: Date.now()
+    });
+    sendResponse({ ok: true, success: true, offline: false, dbTarget: 'studio_vault.db' });
     return true;
   }
 

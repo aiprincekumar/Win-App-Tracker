@@ -1,5 +1,5 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-ui-mode="modern">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,11 +10,14 @@
   <link rel="stylesheet" href="styles/tabs/tab_wellness.css">
 </head>
 <body>
-  <div class="sentinel-app">
+  <div class="sentinel-app" data-ui-mode="modern">
     <!-- Header -->
     <header class="header">
       <div class="brand">
-        <img src="../icons/icon32.png" alt="Logo" class="brand-icon">
+        <button id="btnOpenDashboard" class="brand-dashboard-btn" title="Open Full Dashboard" aria-label="Open Full Dashboard" type="button">
+          <img src="../icons/icon32.png" alt="Logo" class="brand-icon">
+          <span id="btnOpenDashboardText" class="btn-label sr-only">📊 Dashboard</span>
+        </button>
         <div class="brand-text">
           <h1 class="brand-title">Media Sentinel</h1>
           <span id="brandSubtitle" class="brand-subtitle">Activity & Media Telemetry</span>
@@ -23,11 +26,11 @@
       <div class="header-badges">
         <!-- Tier 1: 4 Compact Icon-Only Category Group Buttons -->
         <nav id="tier1SegmentedNav" class="tier1-segmented-nav header-group-nav" role="tablist" aria-label="Feature Category Navigation">
-          <button id="tier1BtnPlayback" class="tier1-nav-btn active" data-category="playback" data-group="playback" role="tab" aria-selected="true" aria-controls="topNavTabs" title="Playback (Media & Audio)" aria-label="Playback">
+          <button id="tier1BtnPlayback" class="tier1-nav-btn active" data-category="playback" data-group="playback" role="tab" aria-selected="true" aria-controls="topNavTabs" title="Playback (Media, Audio & Tools)" aria-label="Playback">
             <span class="tier1-icon" aria-hidden="true">🎬</span>
             <span id="tier1PlaybackText" class="tier1-label sr-only">Playback</span>
           </button>
-          <button id="tier1BtnStudio" class="tier1-nav-btn" data-category="studio" data-group="studio" role="tab" aria-selected="false" aria-controls="topNavTabs" title="Studio (Tools & Studio)" aria-label="Studio">
+          <button id="tier1BtnStudio" class="tier1-nav-btn" data-category="studio" data-group="studio" role="tab" aria-selected="false" aria-controls="topNavTabs" title="Studio" aria-label="Studio">
             <span class="tier1-icon" aria-hidden="true">📚</span>
             <span id="tier1StudioText" class="tier1-label sr-only">Studio</span>
           </button>
@@ -39,9 +42,13 @@
             <span class="tier1-icon" aria-hidden="true">🌙</span>
             <span id="tier1WellnessText" class="tier1-label sr-only">Wellness</span>
           </button>
+          <button id="tier1BtnSettings" class="tier1-nav-btn" data-category="settings" data-group="settings" role="tab" aria-selected="false" aria-controls="topNavTabs" title="Settings" aria-label="Settings">
+            <span class="tier1-icon" aria-hidden="true">⚙️</span>
+            <span id="tier1SettingsText" class="tier1-label sr-only">Settings</span>
+          </button>
         </nav>
 
-        <!-- Utility Action Buttons (Switch Tab & Dashboard) -->
+        <!-- Utility Action Buttons (Switch Tab & Classic Dashboard) -->
         <div class="header-action-group">
           <button id="btnSwitchMediaTab" class="btn-switch-header btn-switch-tab" title="Switch to Active Media Tab" aria-label="Switch to Active Media Tab" type="button">
             <svg class="header-switch-icon sentinel-svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -50,14 +57,14 @@
             </svg>
             <span id="btnSwitchMediaTabText" class="btn-label sr-only">Switch Tab</span>
           </button>
-          <button id="btnOpenDashboard" class="btn-dashboard-header" title="Open Full Dashboard" aria-label="Open Full Dashboard" type="button">
+          <button id="btnOpenDashboardClassic" class="btn-dashboard-header classic-only-dashboard-btn" title="Open Full Dashboard" aria-label="Open Full Dashboard" type="button">
             <svg class="header-dashboard-icon sentinel-svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="7" height="9" rx="1"/>
               <rect x="14" y="3" width="7" height="5" rx="1"/>
               <rect x="14" y="12" width="7" height="9" rx="1"/>
               <rect x="3" y="16" width="7" height="5" rx="1"/>
             </svg>
-            <span id="btnOpenDashboardText" class="btn-label sr-only">📊 Dashboard</span>
+            <span id="btnOpenDashboardClassicText" class="btn-label sr-only">📊 Dashboard</span>
           </button>
         </div>
       </div>
@@ -74,13 +81,29 @@
         <span class="top-tab-icon">🎛️</span>
         <span id="topTabAudioText" class="top-tab-label">Audio</span>
       </button>
-      <button id="mainTabTools" class="top-tab-btn tab-hidden" data-group="studio" data-view="tools" role="tab" aria-selected="false" aria-controls="viewToolsPane">
+      <button id="mainTabTools" class="top-tab-btn" data-group="playback" data-view="tools" role="tab" aria-selected="false" aria-controls="viewToolsPane">
         <span class="top-tab-icon">⚡</span>
         <span id="topTabToolsText" class="top-tab-label">Tools</span>
       </button>
-      <button id="mainTabStudio" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio" role="tab" aria-selected="false" aria-controls="viewStudioPane">
-        <span class="top-tab-icon">📚</span>
-        <span id="topTabStudioText" class="top-tab-label">Studio</span>
+      <button id="mainTabStudio" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio" role="tab" aria-selected="false" aria-controls="viewStudioPane" title="Lab (Media Notes &amp; Resume)">
+        <span class="top-tab-icon">🧪</span>
+        <span id="topTabStudioText" class="top-tab-label">Lab</span>
+      </button>
+      <button id="mainTabStudioDesk" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio-desk" role="tab" aria-selected="false" aria-controls="viewStudioDeskPane" title="Desk (Notes &amp; To-Do Checklist)">
+        <span class="top-tab-icon">🗒️</span>
+        <span id="topTabStudioDeskText" class="top-tab-label">Desk</span>
+      </button>
+      <button id="mainTabStudioVault" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio-vault" role="tab" aria-selected="false" aria-controls="viewStudioVaultPane" title="Vault (Saved Links &amp; Bookmarks)">
+        <span class="top-tab-icon">🔐</span>
+        <span id="topTabStudioVaultText" class="top-tab-label">Vault</span>
+      </button>
+      <button id="mainTabStudioSnap" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio-snap" role="tab" aria-selected="false" aria-controls="viewStudioSnapPane" title="Snap (Snapshots &amp; Captures)">
+        <span class="top-tab-icon">📸</span>
+        <span id="topTabStudioSnapText" class="top-tab-label">Snap</span>
+      </button>
+      <button id="mainTabStudioClips" class="top-tab-btn tab-hidden" data-group="studio" data-view="studio-clips" role="tab" aria-selected="false" aria-controls="viewStudioClipsPane" title="Clips (A-B Loop &amp; Snippets)">
+        <span class="top-tab-icon">🎞️</span>
+        <span id="topTabStudioClipsText" class="top-tab-label">Clips</span>
       </button>
       <button id="mainTabTracking" class="top-tab-btn tab-hidden" data-group="analytics" data-view="tracking" role="tab" aria-selected="false" aria-controls="viewTrackingPane">
         <span class="top-tab-icon">⏱️</span>
@@ -100,6 +123,22 @@
         <span id="topTabFocusText" class="top-tab-label">Focus</span>
         <span id="tabFocusActiveDot" class="tab-live-dot hidden" title="Focus Active"></span>
       </button>
+      <button id="mainTabQuickSettings" class="top-tab-btn tab-hidden" data-group="settings" data-view="quick-settings" role="tab" aria-selected="false" aria-controls="viewQuickSettingsPane" title="Quick Settings">
+        <span class="top-tab-icon">⚡</span>
+        <span id="topTabQuickSettingsText" class="top-tab-label">Quick</span>
+      </button>
+      <button id="mainTabSettings" class="top-tab-btn tab-hidden" data-group="settings" data-view="settings" role="tab" aria-selected="false" aria-controls="viewSettingsPane" title="General Settings">
+        <span class="top-tab-icon">⚙️</span>
+        <span id="topTabSettingsText" class="top-tab-label">General</span>
+      </button>
+      <button id="mainTabConnections" class="top-tab-btn tab-hidden" data-group="settings" data-view="connections" role="tab" aria-selected="false" aria-controls="viewConnectionsPane" title="Connections (HUD &amp; Data Hub)">
+        <span class="top-tab-icon">🔌</span>
+        <span id="topTabConnectionsText" class="top-tab-label">Connections</span>
+      </button>
+      <button id="mainTabExtraSettings" class="top-tab-btn tab-hidden" data-group="settings" data-view="extra-settings" role="tab" aria-selected="false" aria-controls="viewExtraSettingsPane" title="Advanced Settings">
+        <span class="top-tab-icon">🧩</span>
+        <span id="topTabExtraSettingsText" class="top-tab-label">Advanced</span>
+      </button>
     </nav>
 
     <!-- TAB 1: Live Media Player View Pane -->
@@ -118,6 +157,7 @@
             <span id="dynamicStatusDot" class="status-dot"></span>
             <span id="dynamicStatusText" class="status-btn-text">⚪ Idle</span>
           </button>
+          <span id="mediaTopDomainBadge" class="media-top-domain-badge hidden" title="Active Media Domain"></span>
         </div>
 
         <!-- Media Details Body -->
@@ -234,11 +274,9 @@
         <div class="audio-card-header">
           <span class="audio-card-title">🔊 Master Volume & Boost</span>
           <span id="audioBoostPercentText" class="boost-readout badge badge-accent">100%</span>
-          <span id="masterBoostReadout" class="hidden">100%</span>
         </div>
         <div class="boost-slider-container">
           <input type="range" id="audioMasterBoostSlider" min="0" max="200" value="100" class="boost-range-slider" aria-label="Master Volume Boost">
-          <input type="range" id="masterBoostSlider" class="hidden" aria-hidden="true" min="0" max="200" value="100">
           <div class="boost-scale-marks">
             <span>0%</span>
             <span>50%</span>
@@ -263,46 +301,44 @@
       </section>
 
       <!-- 5-Band Graphic Equalizer Card -->
-      <section id="audioEqCard" class="audio-card eq-card">
+      <section id="audioEqCard" class="audio-card eq-card is-eq-collapsed">
         <div class="audio-card-header">
           <span class="audio-card-title">🎚️ 5-Band Graphic Equalizer</span>
-          <select id="audioEqPresetSelect" class="eq-preset-dropdown" aria-label="Equalizer Preset">
-            <option value="flat" selected>Flat</option>
-            <option value="bass_boost">Bass Boost</option>
-            <option value="vocal_clarify">Vocal Clarify</option>
-            <option value="rock">Rock</option>
-            <option value="night">Night</option>
-            <option value="custom">Custom</option>
-          </select>
+          <div class="eq-header-actions">
+            <select id="audioEqPresetSelect" class="eq-preset-dropdown" aria-label="Equalizer Preset">
+              <option value="flat" selected>Flat</option>
+              <option value="bass_boost">Bass Boost</option>
+              <option value="vocal_clarify">Vocal Clarify</option>
+              <option value="rock">Rock</option>
+              <option value="night">Night</option>
+              <option value="custom">Custom</option>
+            </select>
+            <button id="btnToggleEqBands" class="eq-bands-toggle-btn" type="button" aria-expanded="false" aria-controls="audioEqBandsGrid" title="Toggle 5-Band EQ Sliders">▸ Bands</button>
+          </div>
         </div>
-        <div class="eq-bands-grid">
+        <div id="audioEqBandsGrid" class="eq-bands-grid">
           <div class="eq-band-col">
             <span id="eqVal60" class="eq-db-val">0dB</span>
-            <span id="eqReadout60" class="hidden">0dB</span>
             <input type="range" id="eqBand60" min="-12" max="12" value="0" step="1" orient="vertical" class="eq-vertical-slider" aria-label="60Hz Band">
             <span class="eq-freq-label">60Hz</span>
           </div>
           <div class="eq-band-col">
             <span id="eqVal250" class="eq-db-val">0dB</span>
-            <span id="eqReadout250" class="hidden">0dB</span>
             <input type="range" id="eqBand250" min="-12" max="12" value="0" step="1" orient="vertical" class="eq-vertical-slider" aria-label="250Hz Band">
             <span class="eq-freq-label">250Hz</span>
           </div>
           <div class="eq-band-col">
             <span id="eqVal1000" class="eq-db-val">0dB</span>
-            <span id="eqReadout1000" class="hidden">0dB</span>
             <input type="range" id="eqBand1000" min="-12" max="12" value="0" step="1" orient="vertical" class="eq-vertical-slider" aria-label="1kHz Band">
             <span class="eq-freq-label">1kHz</span>
           </div>
           <div class="eq-band-col">
             <span id="eqVal4000" class="eq-db-val">0dB</span>
-            <span id="eqReadout4000" class="hidden">0dB</span>
             <input type="range" id="eqBand4000" min="-12" max="12" value="0" step="1" orient="vertical" class="eq-vertical-slider" aria-label="4kHz Band">
             <span class="eq-freq-label">4kHz</span>
           </div>
           <div class="eq-band-col">
             <span id="eqVal16000" class="eq-db-val">0dB</span>
-            <span id="eqReadout16000" class="hidden">0dB</span>
             <input type="range" id="eqBand16000" min="-12" max="12" value="0" step="1" orient="vertical" class="eq-vertical-slider" aria-label="16kHz Band">
             <span class="eq-freq-label">16kHz</span>
           </div>
@@ -326,17 +362,33 @@
             <span class="micro-icon">🎯</span>
             <span class="micro-label">Cinema</span>
           </button>
-          <button id="btnCardLoopMedia" class="micro-action-btn" title="Loop Current Media" aria-label="Loop Current Media">
-            <span class="micro-icon">🔁</span>
-            <span class="micro-label">Loop</span>
+          <button id="btnCardMuteOthers" class="micro-action-btn" title="Mute All Other Tabs" aria-label="Mute All Other Tabs">
+            <span class="micro-icon">🔇</span>
+            <span class="micro-label">Mute Others</span>
           </button>
-          <button id="btnCardNextTrack" class="micro-action-btn" title="Next Track / Video" aria-label="Next Track / Video">
-            <span class="micro-icon">⏭️</span>
-            <span class="micro-label">Next</span>
+          <button id="btnCardDiscardTabs" class="micro-action-btn" title="Discard Idle Background Tabs to Free RAM" aria-label="Discard Idle Background Tabs">
+            <span class="micro-icon">🧹</span>
+            <span class="micro-label">Discard</span>
           </button>
           <button id="btnCardCopyTimestamp" class="micro-action-btn" title="Copy Link with Timestamp" aria-label="Copy Link with Timestamp">
             <span class="micro-icon">📋</span>
             <span class="micro-label">Copy Link</span>
+          </button>
+          <button id="btnCardLoopMedia" class="micro-action-btn" title="Loop Current Media" aria-label="Loop Current Media">
+            <span class="micro-icon">🔁</span>
+            <span class="micro-label">Loop</span>
+          </button>
+          <button id="btnCardPrevTrack" class="micro-action-btn" title="Previous Track / Video" aria-label="Previous Track / Video">
+            <span class="micro-icon">⏮️</span>
+            <span class="micro-label">Prev</span>
+          </button>
+          <button id="btnCardRestartMedia" class="micro-action-btn" title="Restart Media from Beginning" aria-label="Restart Media from Beginning">
+            <span class="micro-icon">🔄</span>
+            <span class="micro-label">Restart</span>
+          </button>
+          <button id="btnCardNextTrack" class="micro-action-btn" title="Next Track / Video" aria-label="Next Track / Video">
+            <span class="micro-icon">⏭️</span>
+            <span class="micro-label">Next</span>
           </button>
         </div>
       </section>
@@ -347,7 +399,7 @@
           <span class="sub-card-title">✨ Sound Enhancements</span>
         </div>
         <div class="enhancement-list">
-          <div class="enhancement-row">
+          <div id="cardEnhancementVocal" class="enhancement-row" role="button" tabindex="0" aria-pressed="false">
             <div class="enhancement-item-header">
               <span class="enhancement-name">🗣️ Vocal Clarity</span>
               <label class="switch-toggle-sm">
@@ -359,7 +411,7 @@
               <span class="enhancement-desc">Highlight dialogue over loud music</span>
             </div>
           </div>
-          <div class="enhancement-row">
+          <div id="cardEnhancementNight" class="enhancement-row" role="button" tabindex="0" aria-pressed="false">
             <div class="enhancement-item-header">
               <span class="enhancement-name">🌙 Night Listening Shield</span>
               <label class="switch-toggle-sm">
@@ -380,7 +432,7 @@
           <span class="sub-card-title">🤖 Smart Automations</span>
         </div>
         <div class="automation-list">
-          <div class="automation-row">
+          <div id="rowAutoPauseNewTab" class="automation-row">
             <div class="automation-item-header">
               <span class="automation-name">⏸️ Auto-Pause on New Tab</span>
               <label class="switch-toggle-sm">
@@ -392,20 +444,19 @@
               <span class="automation-desc">Pause video on new or background tabs</span>
             </div>
           </div>
-          <div class="automation-row">
+          <div id="rowAutoAdSilencer" class="automation-row">
             <div class="automation-item-header">
               <span class="automation-name">🔇 Auto Ad Silencer</span>
               <label class="switch-toggle-sm">
                 <input type="checkbox" id="toggleAutoAdSilencer">
                 <span class="slider-round-sm"></span>
               </label>
-              <input type="checkbox" id="toggleAutoAdSilence" class="hidden" aria-hidden="true">
             </div>
             <div class="automation-info">
               <span class="automation-desc">Mute audio automatically during ad banners</span>
             </div>
           </div>
-          <div class="automation-row span-2">
+          <div id="rowDomainSpeedMemory" class="automation-row span-2">
             <div class="automation-item-header">
               <span class="automation-name">⚡ Domain Speed Memory</span>
               <label class="switch-toggle-sm">
@@ -415,6 +466,15 @@
             </div>
             <div class="automation-info">
               <span class="automation-desc">Remember playback speed per domain</span>
+            </div>
+          </div>
+          <div id="rowGlobalMediaAutomation" class="automation-row">
+            <div class="automation-item-header">
+              <span class="automation-name">⏯️ Global Media</span>
+              <span id="modernGlobalMediaSlot" class="automation-slot"></span>
+            </div>
+            <div class="automation-info">
+              <span class="automation-desc">Toggle Play / Pause across all tabs</span>
             </div>
           </div>
         </div>
@@ -441,14 +501,20 @@
       <section id="studioBookmarksCard" class="studio-card clips-card">
         <div class="studio-card-header">
           <span class="studio-card-title">📑 Bookmarked Moments</span>
+          <div id="studioLabFilterGroup" class="studio-filter-toggle" role="group" aria-label="Filter Lab Notes">
+            <button id="btnStudioLabFilterCurrent" class="studio-filter-btn active" type="button">Current</button>
+            <button id="btnStudioLabFilterAll" class="studio-filter-btn" type="button">All</button>
+          </div>
           <button id="btnClearStudioBookmarks" class="btn-text-sm" title="Clear all bookmarks">Clear All</button>
+        </div>
+        <div id="studioLabSearchRow" class="studio-search-row">
+          <input type="search" id="studioLabSearchInput" class="studio-local-search studio-search-input" placeholder="Search notes..." aria-label="Search Lab Notes">
         </div>
         <div id="studioNotesListContainer" class="studio-items-list">
           <div class="empty-state-sm">
             <span>No bookmarked timestamps yet. Click 📌 Pin above!</span>
           </div>
         </div>
-        <div id="studioBookmarksList" class="hidden"></div>
       </section>
 
       <!-- Screenshots Gallery Card -->
@@ -461,7 +527,6 @@
             <span>Click 📸 Snap in Player to capture frames.</span>
           </div>
         </div>
-        <div id="studioScreenshotsGrid" class="hidden"></div>
       </section>
 
       <!-- Pick Up Where You Left Off Card -->
@@ -477,10 +542,116 @@
           <button id="btnStudioResumePlayback" class="btn-resume-action" title="Resume Playback">
             ▶️ Resume
           </button>
-          <button id="btnStudioResumeLastMedia" class="hidden">▶️</button>
         </div>
       </section>
-      <div id="studioResumeCard" class="hidden"></div>
+    </div>
+
+    <!-- TAB 4B: Studio Desk (Notes & To-Do Checklist) View Pane (Modern Mode) -->
+    <div id="viewStudioDeskPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabStudioDesk">
+      <section class="studio-card">
+        <div class="studio-card-header">
+          <span id="studioDeskTitle" class="studio-card-title">🗒️ Desk Workspace</span>
+          <button id="btnClearDeskCompleted" class="btn-text-sm" type="button" title="Clear completed tasks">Clear Done</button>
+        </div>
+        <div class="studio-search-row">
+          <input type="search" id="studioDeskSearchInput" class="studio-local-search studio-search-input" placeholder="Search notes &amp; tasks..." aria-label="Search Desk">
+        </div>
+        <div class="note-input-row">
+          <select id="selectDeskItemKind" class="setting-select studio-kind-select" aria-label="Item Type">
+            <option value="todo" selected>To-Do</option>
+            <option value="note">Note</option>
+          </select>
+          <input type="text" id="studioDeskInput" class="studio-input" placeholder="Add a note or task..." aria-label="Desk Note or Task">
+          <button id="btnAddDeskItem" class="btn-pin-note" type="button">+ Add</button>
+        </div>
+        <label class="studio-attach-row">
+          <input type="checkbox" id="chkDeskAttachTab">
+          <span id="lblDeskAttachTab">Attach current page link</span>
+        </label>
+        <div id="studioDeskListContainer" class="studio-items-list">
+          <div class="empty-state-sm"><span>No notes or tasks yet.</span></div>
+        </div>
+        <div class="studio-export-bar" role="group" aria-label="Export Desk">
+          <span class="studio-export-label">Export:</span>
+          <button id="btnDeskExportMd" class="studio-export-btn" type="button">MD</button>
+          <button id="btnDeskExportCsv" class="studio-export-btn" type="button">CSV</button>
+          <button id="btnDeskExportHtml" class="studio-export-btn" type="button">HTML</button>
+          <button id="btnDeskExportPdf" class="studio-export-btn" type="button">PDF</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 4C: Studio Vault (Saved Links & Bookmarks) View Pane (Modern Mode) -->
+    <div id="viewStudioVaultPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabStudioVault">
+      <section class="studio-card">
+        <div class="studio-card-header">
+          <span id="studioVaultTitle" class="studio-card-title">🔐 Link Vault</span>
+          <button id="btnVaultSaveCurrentPage" class="btn-pin-note" type="button">+ Save Current Page</button>
+        </div>
+        <div class="studio-search-row">
+          <input type="search" id="studioVaultSearchInput" class="studio-local-search studio-search-input" placeholder="Search saved links..." aria-label="Search Vault Links">
+        </div>
+        <div id="studioVaultListContainer" class="studio-items-list">
+          <div class="empty-state-sm"><span>No saved links yet. Click + Save Current Page!</span></div>
+        </div>
+        <div class="studio-export-bar" role="group" aria-label="Export Vault">
+          <span class="studio-export-label">Export:</span>
+          <button id="btnVaultExportMd" class="studio-export-btn" type="button">MD</button>
+          <button id="btnVaultExportCsv" class="studio-export-btn" type="button">CSV</button>
+          <button id="btnVaultExportHtml" class="studio-export-btn" type="button">HTML</button>
+          <button id="btnVaultExportPdf" class="studio-export-btn" type="button">PDF</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 4D: Studio Snap (Frame Captures & Page Snapshots) View Pane (Modern Mode) -->
+    <div id="viewStudioSnapPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabStudioSnap">
+      <section class="studio-card gallery-card">
+        <div class="studio-card-header">
+          <span id="studioSnapTitle" class="studio-card-title">📸 Snap Gallery</span>
+          <div class="studio-snap-actions">
+            <select id="selectSnapFormat" class="setting-select studio-format-select" aria-label="Snapshot Format">
+              <option value="webp" selected>WebP</option>
+              <option value="jpeg">JPEG</option>
+              <option value="png">PNG</option>
+            </select>
+            <button id="btnSnapCapturePage" class="btn-pin-note" type="button" title="Capture Current Page">📸 Capture</button>
+            <button id="btnClearSnapGallery" class="btn-text-sm" type="button" title="Clear all snapshots">Clear</button>
+          </div>
+        </div>
+        <div class="studio-search-row">
+          <input type="search" id="studioSnapSearchInput" class="studio-local-search studio-search-input" placeholder="Search captures..." aria-label="Search Snapshots">
+        </div>
+        <div id="studioSnapGalleryContainer" class="screenshots-grid">
+          <div class="empty-state-sm"><span>Click 📸 Capture or Snap in Tools to save frames.</span></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 4E: Studio Clips (A-B Loop & Time-Range Snippets) View Pane (Modern Mode) -->
+    <div id="viewStudioClipsPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabStudioClips">
+      <section class="studio-card">
+        <div class="studio-card-header">
+          <span id="studioClipsTitle" class="studio-card-title">🎞️ A-B Clips</span>
+          <button id="btnClearAbLoop" class="btn-text-sm" type="button" title="Stop active A-B loop">Clear Loop</button>
+        </div>
+        <div class="studio-search-row">
+          <input type="search" id="studioClipsSearchInput" class="studio-local-search studio-search-input" placeholder="Search clips..." aria-label="Search Clips">
+        </div>
+        <div class="studio-clip-range-row">
+          <button id="btnClipSetStart" class="studio-range-btn" type="button">A: Set Start</button>
+          <span id="clipStartReadout" class="badge badge-accent">00:00</span>
+          <button id="btnClipSetEnd" class="studio-range-btn" type="button">B: Set End</button>
+          <span id="clipEndReadout" class="badge badge-accent">00:00</span>
+        </div>
+        <div class="note-input-row">
+          <input type="text" id="clipTitleInput" class="studio-input" placeholder="Clip title (optional)..." aria-label="Clip Title">
+          <button id="btnSaveClip" class="btn-pin-note" type="button">💾 Save Clip</button>
+        </div>
+        <div id="studioClipsListContainer" class="studio-items-list">
+          <div class="empty-state-sm"><span>Set Start (A) &amp; End (B) to save a looping clip.</span></div>
+        </div>
+      </section>
     </div>
 
     <!-- TAB 5: Time Tracking View Pane -->
@@ -611,15 +782,14 @@
         <!-- Quick Action Button Row (Start/Pause, +5m, +15m, Cancel) -->
         <div class="sleep-quick-actions-row">
           <button id="btnSleepToggleRun" class="sleep-action-btn primary" title="Start or Pause Timer">
-            <span id="btnSleepPrimaryToggle" style="display:none;"></span>
             <span id="btnSleepToggleRunIcon">▶</span>
             <span id="btnSleepToggleRunText">Start</span>
           </button>
           <button id="btnSleepExtend5m" class="sleep-action-btn extend" title="Add 5 Minutes to Active Timer">
-            <span id="btnSleepExtend5" style="display:none;"></span>+5m
+            +5m
           </button>
           <button id="btnSleepExtend15m" class="sleep-action-btn extend" title="Add 15 Minutes to Active Timer">
-            <span id="btnSleepExtend15" style="display:none;"></span>+15m
+            +15m
           </button>
           <button id="btnSleepReset" class="sleep-action-btn reset" title="Cancel & Reset Timer">
             ✕ Reset
@@ -658,7 +828,6 @@
                 <label for="inputSleepCustomMinutes" class="sleep-custom-label">Custom Duration:</label>
                 <div class="sleep-custom-input-wrap">
                   <input type="number" id="inputSleepCustomMinutes" min="1" max="1440" placeholder="Min (1-1440)" class="sleep-custom-input">
-                  <input type="hidden" id="sleepCustomMinutesInput">
                   <button id="btnSetSleepCustom" class="btn-sleep-set-custom">Set</button>
                 </div>
               </div>
@@ -827,9 +996,7 @@
                   <label for="inputFocusCustomMinutes" class="focus-custom-label">Custom Duration:</label>
                   <div class="focus-custom-input-wrap">
                     <input type="number" id="inputFocusCustomMinutes" min="1" max="1440" placeholder="Min (1-1440)" class="focus-custom-input">
-                    <input type="hidden" id="inputPopupFocusCustomMinutes">
                     <button type="button" id="btnSetFocusCustom" class="btn-focus-set-custom">Set</button>
-                    <button type="button" id="btnSetPopupFocusCustom" style="display:none;" aria-hidden="true">Set</button>
                   </div>
                 </div>
               </section>
@@ -842,12 +1009,10 @@
                     <span class="focus-ratio-title" id="lblFocusRatioTitle">Focus Ratio</span>
                   </div>
                   <span id="focusRatioPercentText" class="focus-ratio-readout ratio-badge ratio-optimal" title="Overall Productive Browsing Ratio">75% Productive</span>
-                  <span id="focusRatioText" class="hidden" aria-hidden="true">75% Productive</span>
                 </div>
                 <div class="ratio-progress-track" role="progressbar" aria-label="Productivity Balance Ratio" aria-valuenow="75" aria-valuemin="0" aria-valuemax="100">
                   <div id="focusRatioProductiveFill" class="ratio-bar-productive" style="width: 75%;" title="Productive Browsing"></div>
                   <div id="focusRatioEntertainmentBar" class="ratio-bar-entertainment" style="width: 25%;" title="Entertainment / Social Media"></div>
-                  <div id="focusRatioProductiveBar" class="hidden" aria-hidden="true"></div>
                 </div>
                 <div class="ratio-labels-row">
                   <div class="ratio-lbl ratio-pill prod" id="focusRatioProdPill" title="Productive Work Browsing">
@@ -886,12 +1051,6 @@
                     </select>
                     <span class="doomscroll-chevron" aria-hidden="true">▾</span>
                   </div>
-                  <select id="doomscrollIntervalSelect" class="hidden" aria-hidden="true">
-                    <option value="15">15 min</option>
-                    <option value="30" selected>30 min</option>
-                    <option value="45">45 min</option>
-                    <option value="60">60 min</option>
-                  </select>
                   <label class="switch-toggle-sm doomscroll-switch" title="Toggle Doomscroll Breaker">
                     <input type="checkbox" id="toggleDoomscrollBreaker" aria-label="Toggle Doomscroll Breaker">
                     <span class="slider-round-sm"></span>
@@ -902,6 +1061,112 @@
           </div>
         </div>
       </div>
+    <!-- TAB 9: Quick Settings View Pane (Modern Mode) -->
+    <div id="viewQuickSettingsPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabQuickSettings">
+      <section class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsQuickControlsTitle" class="settings-card-title">🎛️ Quick Controls</span>
+        </div>
+        <div id="modernQuickActionsSlot" class="settings-actions-row quick-controls-grid">
+          <button id="btnReloadActivePage" class="settings-action-btn quick-control-pill" type="button" title="Reload Current Browser Page" aria-label="Reload Current Browser Page">
+            <span class="btn-icon" aria-hidden="true">↻</span>
+            <span id="lblReloadPageText" class="btn-label">Reload</span>
+          </button>
+        </div>
+      </section>
+      <section class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsQuickTogglesTitle" class="settings-card-title">⚡ Quick Toggles</span>
+        </div>
+        <div id="modernQuickTogglesSlot" class="settings-slot-body"></div>
+      </section>
+    </div>
+
+    <!-- TAB 10: Settings (General Preferences) View Pane (Modern Mode) -->
+    <div id="viewSettingsPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabSettings">
+      <section class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsGeneralTitle" class="settings-card-title">⚙️ General Preferences</span>
+        </div>
+        <div id="modernGeneralSettingsSlot" class="settings-slot-body"></div>
+      </section>
+      <section id="cardGeneralAutomations" class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsAutomationsTitle" class="settings-card-title">🤖 Smart Automations</span>
+        </div>
+        <div id="modernGeneralAutomationsSlot" class="settings-slot-body"></div>
+      </section>
+    </div>
+
+    <!-- TAB 10B: Connections (HUD & Bridges) View Pane (Modern Mode) -->
+    <div id="viewConnectionsPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabConnections">
+      <section class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsHudBridgesTitle" class="settings-card-title">🔌 HUD &amp; Bridges</span>
+        </div>
+        <div class="bridge-setting-row">
+          <div class="setting-info">
+            <span id="settingsHudPortLabel" class="setting-name">Video Detector HUD (ws://127.0.0.1:65432)</span>
+            <span class="setting-desc">Real-time desktop media bridge &amp; OSD telemetry</span>
+          </div>
+          <div id="modernHudBridgeSlot" class="bridge-slot"></div>
+        </div>
+        <div class="bridge-setting-row">
+          <div class="setting-info">
+            <span id="settingsHubPortLabel" class="setting-name">SQLite Data Hub (ws://127.0.0.1:65433)</span>
+            <span class="setting-desc">Persistent cross-browser activity &amp; analytics sync</span>
+          </div>
+          <div id="modernDataHubSlot" class="bridge-slot"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 11: Extra Settings View Pane (Modern Mode) -->
+    <div id="viewExtraSettingsPane" class="tab-pane" role="tabpanel" aria-labelledby="mainTabExtraSettings">
+      <section class="settings-card">
+        <div class="settings-card-header">
+          <span id="settingsExtraTitle" class="settings-card-title">🧩 Interface &amp; Telemetry</span>
+        </div>
+        <div id="modernUiModeSlot" class="settings-slot-body"></div>
+        <div class="bridge-setting-row">
+          <div class="setting-info">
+            <span id="settingsActiveTimeLabel" class="setting-name">Active Time Summary</span>
+            <span id="settingsActiveTimeDesc" class="setting-desc">Today's tracked browser activity</span>
+          </div>
+          <div id="modernTodayTimeSlot" class="bridge-slot"></div>
+        </div>
+        <div class="bridge-setting-row">
+          <div class="setting-info">
+            <span id="settingsDashboardTitle" class="setting-name">Full Dashboard</span>
+            <span id="settingsDashboardDesc" class="setting-desc">Open full-screen analytics, media &amp; settings dashboard</span>
+          </div>
+          <button id="btnExtraOpenDashboard" class="settings-action-btn" title="Open Full Dashboard" aria-label="Open Full Dashboard" type="button">
+            📊 <span id="btnExtraOpenDashboardText" class="btn-label">Open Dashboard</span>
+          </button>
+        </div>
+        <div class="setting-row" id="rowStudioLazyLoad">
+          <div class="setting-info">
+            <span id="studioLazyLoadLabel" class="setting-name">Studio Lazy Loading</span>
+            <span id="studioLazyLoadDesc" class="setting-desc">Load active Studio tab on demand (200 items / 20 MB quota)</span>
+          </div>
+          <label class="switch-toggle-sm">
+            <input type="checkbox" id="toggleStudioLazyLoad" checked>
+            <span class="slider-round-sm"></span>
+          </label>
+        </div>
+        <div class="setting-row" id="rowStudioSqliteSync">
+          <div class="setting-info">
+            <span id="studioSqliteSyncLabel" class="setting-name">Sync Studio Data to SQLite</span>
+            <span id="studioSqliteSyncDesc" class="setting-desc">Sync Lab, Desk, Vault, Snap &amp; Clips to studio_vault.db (65433)</span>
+          </div>
+          <label class="switch-toggle-sm">
+            <input type="checkbox" id="toggleStudioSqliteSync">
+            <span class="slider-round-sm"></span>
+          </label>
+        </div>
+      </section>
+    </div>
+
     <footer class="footer">
       <!-- 0A. Total Active Time Badge -->
       <div id="todayHeaderTimeBadge" class="ws-badge time-badge" title="Total Active Time Today: 0m (Click to view Tracking)" role="button" tabindex="0" aria-label="Total Active Time Today: 0m">
@@ -939,12 +1204,12 @@
         <span id="wsStatusText" class="ws-text sr-only">HUD Offline</span>
       </div>
 
-      <!-- 1. Refresh Button -->
-      <button id="btnRefresh" class="footer-btn toolbar-btn" title="Refresh Telemetry" aria-label="Refresh Telemetry">
+      <!-- 1. Sync Telemetry Button -->
+      <button id="btnRefresh" class="footer-btn toolbar-btn" title="Sync Telemetry" aria-label="Sync Telemetry">
         <svg class="sentinel-svg-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="btnRefreshText" class="btn-label">Refresh</span>
+        <span id="btnRefreshText" class="btn-label">Sync</span>
       </button>
 
       <!-- 2. Global Play/Pause Button -->
@@ -964,8 +1229,9 @@
         <span id="btnToggleTrackingPauseText" class="btn-label">Tracking</span>
       </button>
 
-      <!-- 4. HUD Bridge Button -->
-      <button id="btnReconnectWs" class="footer-btn toolbar-btn btn-hud-action" title="Launch & Connect Video Detector HUD" aria-label="Launch and Connect Video Detector HUD">
+      <!-- 4. HUD Bridge Button (Unified Status + Launch/Connect) -->
+      <button id="btnReconnectWs" class="footer-btn toolbar-btn btn-hud-action disconnected" title="Video Detector HUD: Offline (Port 65432 - Click to Connect/Launch)" aria-label="Launch and Connect Video Detector HUD">
+        <span class="ws-dot" aria-hidden="true"></span>
         <svg class="sentinel-svg-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
         </svg>
@@ -990,58 +1256,6 @@
       </button>
     </footer>
 
-    <!-- Floating Sleep Timer Popover Dialog -->
-    <div id="sleepTimerPopover" class="sleep-timer-popover hidden" role="dialog" aria-modal="true" aria-labelledby="sleepPopoverTitle">
-      <div class="popover-header">
-        <div class="popover-title-row">
-          <span class="popover-icon">🌙</span>
-          <h3 id="sleepPopoverTitle" class="popover-title">Sleep Timer</h3>
-        </div>
-        <button id="btnCloseSleepPopover" class="popover-close-btn" aria-label="Close Popover">✕</button>
-      </div>
-
-      <div class="popover-body">
-        <!-- Active Countdown Section -->
-        <div id="activeCountdownContainer" class="active-countdown-container hidden">
-          <div class="countdown-display">
-            <span id="countdownTimeRemaining" class="countdown-val">00:00</span>
-            <span id="countdownStatusBadge" class="countdown-badge">Active</span>
-          </div>
-          <div class="countdown-progress-bar">
-            <div id="countdownProgressFill" class="countdown-fill" style="width: 100%;"></div>
-          </div>
-          <button id="btnCancelActiveTimer" class="btn-cancel-timer">Cancel Timer</button>
-        </div>
-
-        <!-- Presets Grid -->
-        <div id="sleepPresetsContainer" class="sleep-presets-container">
-          <span class="section-micro-label">Quick Presets:</span>
-          <div class="presets-btn-grid">
-            <button class="preset-pill-btn" data-minutes="15">15m</button>
-            <button class="preset-pill-btn" data-minutes="30">30m</button>
-            <button class="preset-pill-btn" data-minutes="45">45m</button>
-            <button class="preset-pill-btn" data-minutes="60">60m</button>
-          </div>
-
-          <div class="custom-timer-row">
-            <label for="customTimerInput" class="custom-timer-label">Custom:</label>
-            <div class="custom-input-group">
-              <input type="number" id="customTimerInput" min="1" max="1440" placeholder="Min" class="custom-input">
-              <button id="btnSetCustomTimer" class="btn-set-custom">Set</button>
-            </div>
-          </div>
-
-          <div class="fade-out-toggle-row">
-            <span class="toggle-desc">30s Audio Fade-out</span>
-            <label class="switch-toggle-sm">
-              <input type="checkbox" id="toggleSleepFade" checked>
-              <span class="slider-round-sm"></span>
-            </label>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- Quick Settings Floating Popover Dialog -->
     <div id="quickSettingsPopover" class="quick-settings-popover hidden" role="dialog" aria-modal="true" aria-labelledby="quickSettingsTitle">
       <div class="popover-header">
@@ -1051,53 +1265,85 @@
         </div>
         <button id="btnCloseQuickSettings" class="popover-close-btn" aria-label="Close Settings">✕</button>
       </div>
-      <div class="popover-body">
-        <div class="setting-row">
-          <div class="setting-info">
-            <span class="setting-name">Default Active Tab</span>
-            <span class="setting-desc">Initial tab when opening popup</span>
+      <div class="popover-body" id="quickSettingsPopoverBody">
+        <div id="quickSettingsGeneralRows">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">Default Active Tab</span>
+              <span class="setting-desc">Initial tab when opening popup</span>
+            </div>
+            <select id="selectDefaultTab" class="setting-select" aria-label="Default Tab">
+              <option value="media" selected>🎬 Media</option>
+              <option value="audio">🎛️ Audio</option>
+              <option value="tools">⚡ Tools</option>
+              <option value="studio">📚 Studio</option>
+              <option value="tracking">⏱️ Tracking</option>
+              <option value="domains">🌐 Domains</option>
+              <option value="sleep">🌙 Sleep</option>
+              <option value="focus">🎯 Focus</option>
+            </select>
           </div>
-          <select id="selectDefaultTab" class="setting-select" aria-label="Default Tab">
-            <option value="media" selected>🎬 Media</option>
-            <option value="audio">🎛️ Audio</option>
-            <option value="tools">⚡ Tools</option>
-            <option value="studio">📚 Studio</option>
-            <option value="tracking">⏱️ Tracking</option>
-            <option value="domains">🌐 Domains</option>
-            <option value="sleep">🌙 Sleep</option>
-            <option value="focus">🎯 Focus</option>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">Auto-Sync Interval</span>
+              <span class="setting-desc">Background state sync frequency</span>
+            </div>
+            <select id="selectSyncInterval" class="setting-select" aria-label="Auto-Sync Interval">
+              <option value="1000">1s (Ultra Fast)</option>
+              <option value="2000" selected>2s (Default)</option>
+              <option value="5000">5s (Battery Saver)</option>
+            </select>
+          </div>
+        </div>
+        <div id="quickSettingsInstantRows">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">Notification Sound</span>
+              <span class="setting-desc">Subtle chime on timer completion</span>
+            </div>
+            <label class="switch-toggle-sm">
+              <input type="checkbox" id="toggleNotificationSound" checked>
+              <span class="slider-round-sm"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">High Contrast Mode</span>
+              <span class="setting-desc">Enhanced contrast for bright lighting</span>
+            </div>
+            <label class="switch-toggle-sm">
+              <input type="checkbox" id="toggleHighContrast">
+              <span class="slider-round-sm"></span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-row" id="rowPopupUiModeQuick">
+          <div class="setting-info">
+            <span id="popupUiModeLabel" class="setting-name">Popup GUI Mode</span>
+            <span id="popupUiModeDesc" class="setting-desc">Switch between Classic and Modern layouts</span>
+          </div>
+          <select id="selectPopupUiMode" class="setting-select" aria-label="Popup GUI Mode">
+            <option id="optPopupUiModeClassic" value="classic">Classic</option>
+            <option id="optPopupUiModeModern" value="modern" selected>Modern</option>
           </select>
         </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <span class="setting-name">Auto-Sync Interval</span>
-            <span class="setting-desc">Background state sync frequency</span>
-          </div>
-          <select id="selectSyncInterval" class="setting-select" aria-label="Auto-Sync Interval">
-            <option value="1000">1s (Ultra Fast)</option>
-            <option value="2000" selected>2s (Default)</option>
-            <option value="5000">5s (Battery Saver)</option>
-          </select>
+      </div>
+    </div>
+
+    <!-- Snapshot Lightbox Preview Modal -->
+    <div id="snapLightboxModal" class="snap-lightbox-modal hidden" role="dialog" aria-modal="true" aria-labelledby="snapLightboxTitle">
+      <div class="snap-lightbox-content">
+        <div class="snap-lightbox-header">
+          <span id="snapLightboxTitle" class="snap-lightbox-title">Snapshot Preview</span>
+          <button id="btnSnapLightboxClose" class="popover-close-btn" type="button" aria-label="Close Preview">✕</button>
         </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <span class="setting-name">Notification Sound</span>
-            <span class="setting-desc">Subtle chime on timer completion</span>
-          </div>
-          <label class="switch-toggle-sm">
-            <input type="checkbox" id="toggleNotificationSound" checked>
-            <span class="slider-round-sm"></span>
-          </label>
+        <div class="snap-lightbox-img-wrap">
+          <img id="snapLightboxImg" class="snap-lightbox-img" src="" alt="Snapshot Preview">
         </div>
-        <div class="setting-row">
-          <div class="setting-info">
-            <span class="setting-name">High Contrast Mode</span>
-            <span class="setting-desc">Enhanced contrast for bright lighting</span>
-          </div>
-          <label class="switch-toggle-sm">
-            <input type="checkbox" id="toggleHighContrast">
-            <span class="slider-round-sm"></span>
-          </label>
+        <div class="snap-lightbox-actions">
+          <button id="btnSnapLightboxCopy" class="settings-action-btn" type="button">📋 Copy</button>
+          <button id="btnSnapLightboxDownload" class="settings-action-btn" type="button">⬇️ Download</button>
+          <button id="btnSnapLightboxDelete" class="settings-action-btn danger" type="button">🗑️ Delete</button>
         </div>
       </div>
     </div>
@@ -1109,7 +1355,34 @@
     </div>
   </div>
 
+  <script src="../src/shared/domain_canonicalizer.js"></script>
+  <script src="../src/popup/state/popup_state.js"></script>
+  <script src="../src/popup/services/ipc_service.js"></script>
+  <script src="../src/popup/services/storage_service.js"></script>
+  <script src="../src/popup/services/i18n_dictionary.js"></script>
+  <script src="../src/popup/services/i18n_service.js"></script>
+  <script src="../src/popup/services/data_hub_service.js"></script>
+  <script defer src="../src/popup/services/studio_sync_service.js"></script>
+  <script src="../src/popup/components/header_badges.js"></script>
+  <script src="../src/popup/components/stats_pills.js"></script>
   <script src="../src/popup/features/tier1_navigation_feature.js"></script>
+  <script src="../src/popup/features/focus_mode_toggle.js"></script>
+  <script src="../src/popup/features/popup_feature_manager.js"></script>
+  <script src="../src/popup/features/navigation_controller.js"></script>
+  <script src="../src/popup/features/ui_mode_and_theme.js"></script>
+  <script src="../src/popup/tabs/tab_tracking.js"></script>
+  <script src="../src/popup/tabs/tab_media.js"></script>
+  <script src="../src/popup/tabs/tab_media_controls.js"></script>
+  <script src="../src/popup/tabs/tab_audio.js"></script>
+  <script src="../src/popup/tabs/tab_automations.js"></script>
+  <script src="../src/popup/tabs/tab_studio.js"></script>
+  <script defer src="../src/popup/tabs/tab_desk.js"></script>
+  <script defer src="../src/popup/tabs/tab_vault.js"></script>
+  <script defer src="../src/popup/tabs/tab_snap.js"></script>
+  <script defer src="../src/popup/tabs/tab_clips.js"></script>
+  <script src="../src/popup/tabs/tab_wellness.js"></script>
+  <script src="../src/popup/tabs/tab_focus.js"></script>
+  <script src="../src/popup/tabs/tab_settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

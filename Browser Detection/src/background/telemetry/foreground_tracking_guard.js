@@ -120,6 +120,25 @@
     return (tab && (tab.url || tab.pendingUrl)) || '';
   }
 
+  function applyMonotonicSessionAnchor(session, context, now) {
+    if (!session || !context) return session;
+    const curAnchor = (typeof context.getIntervalStartTime === 'function')
+      ? (context.getIntervalStartTime() || 0)
+      : 0;
+    const sessionLast = session.lastCommittedTime || session.lastHeartbeat || session.lastHeartbeatTime || session.startTime || 0;
+    const activeDom = String(context.activeDomain || '').trim().toLowerCase();
+    const sessDom = String(session.domain || '').trim().toLowerCase();
+    if (activeDom && activeDom === sessDom && curAnchor > sessionLast && curAnchor <= now) {
+      return {
+        ...session,
+        lastCommittedTime: curAnchor,
+        lastHeartbeat: Math.max(session.lastHeartbeat || 0, curAnchor),
+        lastHeartbeatTime: Math.max(session.lastHeartbeatTime || 0, curAnchor)
+      };
+    }
+    return session;
+  }
+
   const ForegroundTrackingGuard = Object.freeze({
     isMediaExemptionActive,
     shouldWakeOnRecentActivity,
@@ -127,7 +146,8 @@
     computeSubSecondCommitEndMs,
     isNonClobberWindow,
     isUnfocusedActivationWindow,
-    extractTabCandidateUrl
+    extractTabCandidateUrl,
+    applyMonotonicSessionAnchor
   });
 
   if (typeof module !== 'undefined' && module.exports) {
