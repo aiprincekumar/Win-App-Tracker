@@ -5,6 +5,33 @@
 
 ---
 
+## [2026-12-10 15:45:00 IST] `CHG-20261210-001` — `TASK-CHROME-ACTIVE-TRACKING-PAUSE-DOMAIN-COPY-001`
+- **Type:** `fix(tracking,dashboard)` — Chrome Focus Restore, Dashboard Pause Banner + Resume, Domain Copy & Paused BG Media Gate
+- **Summary:**
+  - Added `restoreBrowserFocusIfWindowActive()` in `background.js` (`handleTabActivatedTransition`, `handleTabUpdateTransition`), explicit `isTrackingPaused` in `GET_DASHBOARD_DATA`, idempotent `paused: false` in `TOGGLE_TRACKING_PAUSE`, and `freezeMediaSessionHeartbeatIfPaused()` so `isTrackingPaused` pauses background media too (keeping `trackMediaSession`/`finalizeMediaSession`/`commitBackgroundMediaDelta` at `0` diff lines).
+  - Added `#trackingPausedBanner` + `#btnResumeTrackingBanner` and loaded `src/dashboard/components/domain_table.js` in `dashboard/dashboard.html`; wired pause banner sync + `_DomainTable.hasActiveSelectionInNode` guard in `dashboard/dashboard.js`; added selection preservation and 1-click `.btn-copy-domain` in `src/dashboard/components/domain_table.js` (zero `innerHTML`).
+  - Authored `tests/test_chrome_active_tracking_and_pause_banner.js` & `tests/test_domain_copy_and_pause_bg_media.js`; certified `141/141 PASSED` (`node run_all_tests.js`, `470.94s`, Exit Code `0`), real Chromium `--load-extension --mute-audio` E2E PASS, and `0` `gitleaks` leaks.
+- **Entry Record:** [`entries/2026-12-10/change_CHG-20261210-001_2026-12-10_15-45-00.md`](../entries/2026-12-10/change_CHG-20261210-001_2026-12-10_15-45-00.md)
+
+## [2026-12-09 20:47:00 UTC] `CHG-20261209-002` — `TASK-AUDIO-CONTEXT-AUTOPLAY-FIX-001`
+- **Authorization Token:** `AUTH-MGR-20261209-AUDIOGATE-QA1` / `AUTH-MGR-20261209-AUDIOGATE-SYNC1`
+- **Type:** `fix(audio,content)` — User-Activation-Gated Lazy Web Audio DSP, Neutral-Settings Bypass & Idempotent Hydration
+- **Summary:**
+  - Created `src/inject/audio/audio_gesture_gate.js` (`118` split / `117` EOL L, `3,947` B) exporting `AudioGestureGate` (`hasUserActivation` via `navigator.userActivation`, `isNeutralAudioSettings`, `createAudioGestureGate` trusted-gesture replay), registered it with `src/inject/audio/web_audio_dsp.js` (`244` split / `243` EOL L, `11,582` B) in `manifest.json` (`83` L, `world: "MAIN"`), and delegated `inject_main_world.js` (`1,303` split / `1,302` EOL L, `-156` L net) audio APIs to `_WebAudioDSP` so `AudioContext` creation and `resume()` are strictly deferred until trusted user activation when settings are non-neutral.
+  - Hardened `content_media.js` (`3,406` split / `3,405` EOL L, `123,845` B) with `audioLabSettingsInitialized` idempotency, `storageListenerAudio` deduplication/teardown cleanup, and `isNeutralAudioLabSettings()` skip on initial hydration while keeping **0 diffs** in `background.js` (`exactMatch120L=true`).
+  - Added `tests/helpers/inject_source_loader.js` (`27` split L), aligned `tests/test_popup_phase5_audio_lab_and_dsp.js` (`382` L) & `tests/test_syntax_and_manifest_integrity.js` (`971` L), and authored `tests/test_audio_context_autoplay_gesture_fix.js` (`420` split L, 5 batteries + live headless Chromium MV3 autoplay verification); Independent QA (`AUTH-MGR-20261209-AUDIOGATE-QA1`) certified `GRADE_A_PLUS` (**139/139 PASSED** in `node run_all_tests.js`, `470.12s`, `0` skipped, Exit Code `0`; `9/9` targeted suites PASS `exit 0`; `8/8` `node --check` & `vm.Script` PASS `exit 0`; `8/8` single UTF-8 BOM + pure LF + `0` bells + `0` `.innerHTML`; `0` `gitleaks` leaks).
+- **Entry Record:** [`entries/2026-12-09/change_CHG-20261209-002_2026-12-09_20-47-00.md`](../entries/2026-12-09/change_CHG-20261209-002_2026-12-09_20-47-00.md)
+
+## [2026-12-09 20:00:04 UTC] `CHG-20261209-001` — `TASK-DASHBOARD-DATA-DISCREPANCY-FIX-001`
+- **Authorization Token:** `AUTH-MGR-20261209-DISCREPANCY-QA3` / `AUTH-MGR-20261209-DISCREPANCY-SYNC1`
+- **Type:** `fix(telemetry,ui)` — Cross-Browser Data Discrepancy Fix, Shared `HubActivityReconciler` SSOT, Cold SW Wakeup & Muted E2E Parity
+- **Summary:**
+  - Created `src/shared/hub_activity_reconciler.js` (`214` L, `14,336` B) and hardened `src/dashboard/filters/browser_filter.js` (`148` L) to centralize `normalizeBrowserType`, `normalizeTrackingMode` (`'combined'` -> `'all'`), `normalizeDomainCategory`, `shouldIncludeLocalBrowserData` / `shouldIncludeLocalActivity`, `reconcileScopedDomains`, and `../icons/icon*.png` favicon path normalization (plus `src/dashboard/charts/time_series_chart.js` `134` L and `src/dashboard/components/domain_table.js` `374` L).
+  - Updated Dashboard (`dashboard/dashboard.js` `13,422` L, `dashboard/dashboard.html` `2,779` L) and Popup (`src/popup/state/popup_state.js` `285` L, `src/popup/tabs/tab_tracking.js` `379` L, `src/popup/components/stats_pills.js` `244` L, `src/popup/services/popup_sync_service.js` `242` L, `popup/popup.js` `227` L, `popup/popup.html` `1,391` L) to block local Chrome bleed-through into Edge/Firefox/Brave/Opera views (online, offline, range modes, heatmap, and media history), synchronize `state`/`_PopupCtx`, sync `storage.onChanged`, and guard against stale/timed-out `QUERY_DATA_HUB` replies.
+  - Hardened `background.js` (`7,049` L) cold SW wakeup (`initClientIdAndBrowser`, `probePortLive`, reconnect-pause recovery) and `CONNECTING` WebSocket handling while keeping **0 diff lines** in `trackMediaSession`/`finalizeMediaSession`/`commitBackgroundMediaDelta`.
+  - Authored 5-battery `tests/test_dashboard_data_discrepancy_fix.js` (`336` L) + `tests/helpers/discrepancy_test_env.js` (`239` L) + `tests/helpers/popup_source_loader.js` (`47` L) and added `--mute-audio` across `tests/e2e_5min_continuous_parity.js`, `tests/e2e_stopwatch_parity.js`, and `tests/e2e_deep_realworld_parity.js`; Independent QA Pass 3 (`AUTH-MGR-20261209-DISCREPANCY-QA3`) certified `GRADE_A_PLUS` (**138/138 PASSED** in `node run_all_tests.js`, `468.20s`, `0` skipped, Exit Code `0`; `12/12` targeted suites PASS; `17/17` `node --check` PASS; `19/19` single UTF-8 BOM & exact EOL; `0` `gitleaks` leaks).
+- **Entry Record:** [`entries/2026-12-09/change_CHG-20261209-001_2026-12-09_20-00-04.md`](../entries/2026-12-09/change_CHG-20261209-001_2026-12-09_20-00-04.md)
+
 ## [2026-12-08 02:12:00 IST] `DASHDBL001` — `TASK-DASHBOARD-DOUBLE-TIME-COUNTING-001`
 - **Authorization Token:** `AUTH-MGR-20261208-DASHDBL-QA1` / `AUTH-MGR-20261208-DASHDBL-SYNC1`
 - **Type:** `fix(telemetry)` — Canonical `'dashboard'` Tracking, Legacy `'Dashboard'` Coalescing & Monotonic Polling Floor

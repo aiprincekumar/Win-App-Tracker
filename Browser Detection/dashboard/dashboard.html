@@ -275,6 +275,18 @@
         </div>
       </header>
 
+      <!-- Tracking Paused Alert Banner (Hidden when active) -->
+      <div id="trackingPausedBanner" class="tracking-paused-banner hidden" role="alert" aria-live="polite" style="display: none; align-items: center; justify-content: space-between; gap: 16px; margin: 12px 24px 0; padding: 12px 18px; border-radius: 12px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(239, 68, 68, 0.14)); border: 1px solid rgba(245, 158, 11, 0.45); color: #fef3c7;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <span aria-hidden="true" style="font-size: 1.25rem;">⏸️</span>
+          <div>
+            <strong id="trackingPausedBannerTitle" style="display: block; font-size: 0.95rem; color: #fde68a;">Time Tracking is Paused</strong>
+            <span id="trackingPausedBannerDesc" style="font-size: 0.82rem; opacity: 0.9;">Website elapsed time is not being recorded until you resume tracking.</span>
+          </div>
+        </div>
+        <button type="button" id="btnResumeTrackingBanner" class="btn-resume-tracking-banner" style="padding: 8px 16px; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.2); color: #6ee7b7; font-weight: 600; cursor: pointer; white-space: nowrap;">▶ Resume Tracking</button>
+      </div>
+
       <!-- Executive Report Print Header (Feature 6 - Print Only) -->
       <div id="printExecutiveHeader" class="print-executive-header" aria-hidden="true">
         <div class="print-brand-row">
@@ -2762,6 +2774,8 @@
 
   <!-- Feature Modules (Browser-accessible relative imports) -->
   <script src="../src/shared/domain_canonicalizer.js"></script>
+  <script src="../src/dashboard/filters/browser_filter.js"></script>
+  <script src="../src/shared/hub_activity_reconciler.js"></script>
   <script src="../src/dashboard/features/media_deck_visualizer_feature.js"></script>
   <script src="../src/dashboard/features/focus_advanced_suite.js"></script>
   <script src="../src/dashboard/features/sleep_advanced_suite.js"></script>
@@ -2772,6 +2786,7 @@
   <script src="../src/dashboard/features/wellbeing_blacklist_feature.js"></script>
   <script src="../src/dashboard/features/dashboard_feature_manager.js"></script>
   <script src="../src/dashboard/filters/temporal_date_filter.js"></script>
+  <script src="../src/dashboard/components/domain_table.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

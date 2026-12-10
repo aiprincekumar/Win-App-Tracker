@@ -40,6 +40,43 @@
     }
   }
 
+  function hasActiveSelectionInNode(container, doc) {
+    if (!container || !doc) return false;
+    const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    const sel = (win && typeof win.getSelection === 'function')
+      ? win.getSelection()
+      : (typeof global.getSelection === 'function' ? global.getSelection() : null);
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !String(sel).trim()) return false;
+    const contains = (node) => Boolean(node && typeof container.contains === 'function' && container.contains(node));
+    return contains(sel.anchorNode) || contains(sel.focusNode);
+  }
+
+  function buildCopyDomainButton(doc, displayDomain, options = {}) {
+    const copyBtn = doc.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn-copy-domain';
+    copyBtn.setAttribute('data-domain', displayDomain);
+    copyBtn.setAttribute('aria-label', `Copy ${displayDomain}`);
+    copyBtn.title = `Copy ${displayDomain}`;
+    copyBtn.textContent = '📋';
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nav = (doc.defaultView && doc.defaultView.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+      const write = options.onCopyDomain || (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function'
+        ? (txt) => nav.clipboard.writeText(txt)
+        : null);
+      Promise.resolve(write ? write(displayDomain) : null).then(() => {
+        copyBtn.textContent = '✓';
+        copyBtn.title = `Copied ${displayDomain}`;
+        setTimeout(() => {
+          copyBtn.textContent = '📋';
+          copyBtn.title = `Copy ${displayDomain}`;
+        }, 1200);
+      }).catch(() => {});
+    });
+    return copyBtn;
+  }
+
   function buildDomainTableRow(it, options = {}) {
     const doc = options.document || (typeof document !== 'undefined' ? document : null);
     if (!doc) return null;
@@ -93,7 +130,8 @@
     }
 
     const favImg = doc.createElement('img');
-    favImg.src = isInternal ? '../icons/icon32.png' : (it.favicon || '../icons/icon32.png');
+    const rawFav = typeof it.favicon === 'string' && /^icons\/(icon\d+\.png)$/i.test(it.favicon.trim()) ? `../${it.favicon.trim()}` : it.favicon;
+    favImg.src = isInternal ? '../icons/icon32.png' : (rawFav || '../icons/icon32.png');
     favImg.alt = '';
     favImg.className = 'domain-fav';
     favImg.addEventListener('error', () => {
@@ -121,10 +159,11 @@
       });
     }
 
-    // Restored: Sleek Hover Action Cluster for Star & Notes
+    // Restored: Sleek Hover Action Cluster for Star, Copy & Notes
     const quickActions = doc.createElement('div');
     quickActions.className = 'cell-quick-actions';
     quickActions.appendChild(starBtn);
+    quickActions.appendChild(buildCopyDomainButton(doc, displayDomain, options));
     quickActions.appendChild(noteBtn);
     cellDiv.appendChild(quickActions);
 
@@ -306,6 +345,11 @@
     const doc = options.document || (typeof document !== 'undefined' ? document : null);
     if (!doc) return;
 
+    if (hasActiveSelectionInNode(tbody, doc)) {
+      if (countBadge && Array.isArray(items)) countBadge.textContent = tFallback(options.t, items.length);
+      return;
+    }
+
     clearElement(tbody);
 
     const t = typeof options.t === 'function' ? options.t : (k, arg) => (arg !== undefined ? `${arg} domains` : k);
@@ -360,10 +404,15 @@
     });
   }
 
+  function tFallback(tFn, count) {
+    return typeof tFn === 'function' ? tFn('domain_count_suffix', count) : `${count} domains`;
+  }
+
   const DomainTable = {
     filterAndPaginate,
     buildDomainTableRow,
-    renderDomainTable
+    renderDomainTable,
+    hasActiveSelectionInNode
   };
 
   if (typeof module !== 'undefined' && module.exports) {

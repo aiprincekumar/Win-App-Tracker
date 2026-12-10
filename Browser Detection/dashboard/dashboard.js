@@ -96,6 +96,7 @@ function getResolvedVisualizer() {
 const _BackupHubDigest = (typeof globalThis !== 'undefined' && globalThis.BackupHubDigestFeature) ? globalThis.BackupHubDigestFeature : _safeRequire('./src/dashboard/features/backup_hub_digest_feature.js', '../src/dashboard/features/backup_hub_digest_feature.js');
 const _WellbeingBlacklist = (typeof globalThis !== 'undefined' && globalThis.WellbeingBlacklistFeature) ? globalThis.WellbeingBlacklistFeature : _safeRequire('./src/dashboard/features/wellbeing_blacklist_feature.js', '../src/dashboard/features/wellbeing_blacklist_feature.js');
 const _DomainCanonicalizer = typeof DomainCanonicalizer !== 'undefined' ? DomainCanonicalizer : _safeRequire('../src/shared/domain_canonicalizer.js', './src/shared/domain_canonicalizer.js');
+const _HubActivityReconciler = (typeof globalThis !== 'undefined' && globalThis.HubActivityReconciler) ? globalThis.HubActivityReconciler : _safeRequire('../src/shared/hub_activity_reconciler.js', './src/shared/hub_activity_reconciler.js');
 
 if (typeof window !== 'undefined') {
   window.__SentinelDashboardModules = {
@@ -116,7 +117,8 @@ if (typeof window !== 'undefined') {
       return getResolvedVisualizer();
     },
     BackupHubDigest: _BackupHubDigest,
-    WellbeingBlacklist: _WellbeingBlacklist
+    WellbeingBlacklist: _WellbeingBlacklist,
+    HubActivityReconciler: _HubActivityReconciler
   };
 }
 
@@ -2593,6 +2595,69 @@ let lastCalculatedProductivityScore = 85;
 let selectedBrowser = 'all'; // 'all' | 'chrome' | 'edge' | 'brave' | 'opera'
 let selectedTrackingMode = 'all'; // 'all' (Combined) | 'foreground' (Active Only) | 'background_media' (Media Only)
 let selectedDomainCategory = 'all'; // 'all' | 'web' | 'internal'
+let refreshSequenceId = 0;
+let activeRefreshCount = 0;
+let lastHubQueryKey = '';
+let consecutiveHubQueryTimeouts = 0;
+let lastMediaBrowserFilter = 'all';
+
+function normalizeBrowserSelection(browser, fallback = 'all') {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.normalizeBrowserName === 'function') {
+    return _HubActivityReconciler.normalizeBrowserName(browser, fallback);
+  }
+  if (_BrowserFilter && typeof _BrowserFilter.normalizeBrowserType === 'function') {
+    return _BrowserFilter.normalizeBrowserType(browser, fallback);
+  }
+  const s = typeof browser === 'string' ? browser.trim().toLowerCase() : '';
+  return s || fallback;
+}
+
+function normalizeTrackingModeSelection(mode) {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.normalizeTrackingMode === 'function') {
+    return _HubActivityReconciler.normalizeTrackingMode(mode);
+  }
+  const s = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+  if (!s || s === 'all' || s === 'combined') return 'all';
+  return (s === 'foreground' || s === 'background_media') ? s : 'all';
+}
+
+function normalizeDomainCategorySelection(category) {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.normalizeDomainCategory === 'function') {
+    return _HubActivityReconciler.normalizeDomainCategory(category);
+  }
+  const s = typeof category === 'string' ? category.trim().toLowerCase() : '';
+  return (s === 'web' || s === 'internal' || s === 'all') ? s : 'all';
+}
+
+function shouldIncludeLocalBrowserData(browser = selectedBrowser, detected = detectedBrowserType) {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.shouldIncludeLocalActivity === 'function') {
+    return _HubActivityReconciler.shouldIncludeLocalActivity(browser, detected);
+  }
+  if (_BrowserFilter && typeof _BrowserFilter.shouldIncludeLocalBrowserData === 'function') {
+    return _BrowserFilter.shouldIncludeLocalBrowserData(browser, detected);
+  }
+  const sel = normalizeBrowserSelection(browser, 'all');
+  return sel === 'all' || sel === normalizeBrowserSelection(detected, 'chrome');
+}
+
+function normalizeDashboardIconUrl(url, fallback = '../icons/icon32.png') {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.normalizeUiFaviconUrl === 'function') {
+    return _HubActivityReconciler.normalizeUiFaviconUrl(url, fallback);
+  }
+  if (typeof url !== 'string' || !url.trim()) return fallback;
+  const clean = url.trim();
+  return /^icons\/(icon\d+\.png)$/i.test(clean) ? `../${clean}` : clean;
+}
+
+function filterMediaRecordsByBrowser(records, browser) {
+  if (_BrowserFilter && typeof _BrowserFilter.filterRecordsByBrowser === 'function') {
+    return _BrowserFilter.filterRecordsByBrowser(records, browser);
+  }
+  if (!Array.isArray(records)) return [];
+  const target = normalizeBrowserSelection(browser, 'all');
+  if (target === 'all') return records;
+  return records.filter((r) => r && normalizeBrowserSelection(r.browser_type || r.browser, '') === target);
+}
 let hudLaunchInProgress = false;
 let hubConnectInProgress = false;
 
@@ -3070,17 +3135,23 @@ function updateChronoHeatmap(data) {
     cardHeatmap.setAttribute('data-active-mode', currentHeatmapMode);
   }
 
+  const selBrowser = typeof selectedBrowser !== 'undefined' ? selectedBrowser : 'all';
+  const detBrowser = (data && data.detectedBrowser) || (typeof detectedBrowserType !== 'undefined' ? detectedBrowserType : 'chrome');
+  const includeLocal = (typeof shouldIncludeLocalBrowserData === 'function')
+    ? shouldIncludeLocalBrowserData(selBrowser, detBrowser)
+    : (String(selBrowser || 'all').trim().toLowerCase() === 'all' || String(selBrowser || '').trim().toLowerCase() === String(detBrowser || 'chrome').trim().toLowerCase());
+
   let rawHistory = {};
   if (data && data.activityData && data.activityData.history) {
-    rawHistory = data.activityData.history;
+    rawHistory = includeLocal ? Object.assign({}, data.activityData.history) : {};
   } else if (data && data.activityData && data.activityData.domains) {
-    rawHistory = aggregateDomainsHistoryMap(data.activityData.domains);
+    rawHistory = includeLocal ? aggregateDomainsHistoryMap(data.activityData.domains) : {};
   } else if (data && data.domains) {
     rawHistory = aggregateDomainsHistoryMap(data.domains);
   } else if (data && data.history) {
-    rawHistory = data.history;
-  } else if (data && typeof data === 'object') {
-    rawHistory = data;
+    rawHistory = Object.assign({}, data.history);
+  } else if (data && typeof data === 'object' && !('activityData' in data)) {
+    rawHistory = Object.assign({}, data);
   }
 
   if (dataHubConnected && dataHubAnalytics && dataHubAnalytics.history) {
@@ -6368,6 +6439,7 @@ function initPomodoroWidget() {
 
 function startLiveClock() {
   const clockEl = document.getElementById('liveClockText');
+  if (!clockEl) return;
   function tick() {
     const now = new Date();
     clockEl.textContent = now.toLocaleTimeString('en-US', {
@@ -6455,97 +6527,87 @@ function updateHUDStatus(status) {
   }
 }
 
-function updateDataHubStatus(isConnected, registeredBrowsers = []) {
-  const wasConnected = dataHubConnected;
-  dataHubConnected = Boolean(isConnected);
+function applyHubBridgeButtonLabel(btn, lblKey, fallbackText, iconChar) {
+  if (!btn) return;
+  const lbl = btn.querySelector('.btn-bridge-label');
+  const icon = btn.querySelector('.btn-bridge-icon');
+  if (lbl) {
+    lbl.textContent = (t(lblKey) || fallbackText).replace(/^[^\w\s\u0900-\u097F]+/, '').trim();
+    if (icon) icon.textContent = iconChar;
+    return;
+  }
+  btn.textContent = t(lblKey) || fallbackText;
+}
+
+function applyHubOnlineStatusDom(registeredBrowsers, wasConnected) {
+  hubReconnectAttempts = 0;
+  if (hubReconnectTimer) {
+    clearTimeout(hubReconnectTimer);
+    hubReconnectTimer = null;
+  }
   const badge = document.getElementById('dataHubBadge');
   const badgeText = document.getElementById('dataHubBadgeText');
   const sideDot = document.getElementById('dataHubSidebarDot');
   const sideLabel = document.getElementById('dataHubSidebarLabel');
-  const btn = document.getElementById('btnSidebarReconnectHub');
   const bridgeHubBadge = document.getElementById('bridgeHubStatusBadge');
-  const bridgeHubDot = document.getElementById('bridgeHubStatusDot');
   const bridgeHubText = document.getElementById('bridgeHubStatusText');
-
-  if (isConnected) {
-    hubReconnectAttempts = 0;
-    if (hubReconnectTimer) {
-      clearTimeout(hubReconnectTimer);
-      hubReconnectTimer = null;
-    }
-
-    if (badge) {
-      badge.className = 'datahub-status-badge online';
-      const bList = (registeredBrowsers && registeredBrowsers.length > 0) ? ` [${registeredBrowsers.join(', ')}]` : '';
-      badge.title = `Standalone SQLite Data Hub Connected (ws://127.0.0.1:65433)${bList}`;
-    }
-    if (badgeText) badgeText.textContent = 'Hub Active';
-    if (sideDot) sideDot.className = 'hud-dot online';
-    if (sideLabel) {
-      sideLabel.textContent = 'Hub Online';
-      sideLabel.style.color = '#10b981';
-    }
-    if (bridgeHubBadge) bridgeHubBadge.className = 'bridge-status-pill online';
-    if (bridgeHubText) bridgeHubText.textContent = t('bridge_status_online') || 'Connected';
-    if (btn) {
-      const lbl = btn.querySelector('.btn-bridge-label');
-      const icon = btn.querySelector('.btn-bridge-icon');
-      if (lbl) {
-        lbl.textContent = (t('btn_hub_connected') || 'Connected').replace(/^[^\w\s\u0900-\u097F]+/, '').trim();
-        if (icon) icon.textContent = '✅';
-      } else {
-        btn.textContent = t('btn_hub_connected') || 'Connected';
-      }
-    }
-    const hapticEngine = (typeof window !== 'undefined' && window.sentinelHaptics) ||
-                         (typeof globalThis !== 'undefined' && globalThis.sentinelHaptics) ||
-                         (typeof sentinelHaptics !== 'undefined' ? sentinelHaptics : null);
-    if (!wasConnected && hapticEngine && typeof hapticEngine.playSuccessChime === 'function') {
-      hapticEngine.playSuccessChime();
-    }
-  } else {
-    if (badge) {
-      badge.className = 'datahub-status-badge offline';
-      badge.title = 'Standalone SQLite Data Hub is offline. Displaying local browser data.';
-    }
-    if (badgeText) badgeText.textContent = 'Hub Offline';
-    if (sideDot) sideDot.className = 'hud-dot offline';
-    if (sideLabel) {
-      sideLabel.textContent = 'Hub Offline';
-      sideLabel.style.color = '#ef4444';
-    }
-    if (bridgeHubBadge) bridgeHubBadge.className = 'bridge-status-pill offline';
-    if (bridgeHubText) bridgeHubText.textContent = t('bridge_status_offline') || 'Offline';
-    if (btn) {
-      const lbl = btn.querySelector('.btn-bridge-label');
-      const icon = btn.querySelector('.btn-bridge-icon');
-      if (lbl) {
-        lbl.textContent = (t('btn_reconnect_hub') || 'Reconnect Hub').replace(/^[^\w\s\u0900-\u097F]+/, '').trim();
-        if (icon) icon.textContent = '⚡';
-      } else {
-        btn.textContent = t('btn_reconnect_hub') || '⚡ Reconnect Hub';
-      }
-    }
-    scheduleDataHubAutoReconnect();
+  if (badge) {
+    badge.className = 'datahub-status-badge online';
+    const bList = (registeredBrowsers && registeredBrowsers.length > 0) ? ` [${registeredBrowsers.join(', ')}]` : '';
+    badge.title = `Standalone SQLite Data Hub Connected (ws://127.0.0.1:65433)${bList}`;
   }
+  if (badgeText) badgeText.textContent = 'Hub Active';
+  if (sideDot) sideDot.className = 'hud-dot online';
+  if (sideLabel) { sideLabel.textContent = 'Hub Online'; sideLabel.style.color = '#10b981'; }
+  if (bridgeHubBadge) bridgeHubBadge.className = 'bridge-status-pill online';
+  if (bridgeHubText) bridgeHubText.textContent = t('bridge_status_online') || 'Connected';
+  applyHubBridgeButtonLabel(document.getElementById('btnSidebarReconnectHub'), 'btn_hub_connected', 'Connected', '✅');
+  const hapticEngine = (typeof window !== 'undefined' && window.sentinelHaptics) || (typeof globalThis !== 'undefined' && globalThis.sentinelHaptics) || (typeof sentinelHaptics !== 'undefined' ? sentinelHaptics : null);
+  if (!wasConnected && hapticEngine && typeof hapticEngine.playSuccessChime === 'function') hapticEngine.playSuccessChime();
+}
 
-  // Defect 13: Multi-Browser Filter Offline Guidance & Option Annotations
+function applyHubOfflineStatusDom() {
+  const badge = document.getElementById('dataHubBadge');
+  const badgeText = document.getElementById('dataHubBadgeText');
+  const sideDot = document.getElementById('dataHubSidebarDot');
+  const sideLabel = document.getElementById('dataHubSidebarLabel');
+  const bridgeHubBadge = document.getElementById('bridgeHubStatusBadge');
+  const bridgeHubText = document.getElementById('bridgeHubStatusText');
+  if (badge) {
+    badge.className = 'datahub-status-badge offline';
+    badge.title = 'Standalone SQLite Data Hub is offline. Displaying local browser data.';
+  }
+  if (badgeText) badgeText.textContent = 'Hub Offline';
+  if (sideDot) sideDot.className = 'hud-dot offline';
+  if (sideLabel) { sideLabel.textContent = 'Hub Offline'; sideLabel.style.color = '#ef4444'; }
+  if (bridgeHubBadge) bridgeHubBadge.className = 'bridge-status-pill offline';
+  if (bridgeHubText) bridgeHubText.textContent = t('bridge_status_offline') || 'Offline';
+  applyHubBridgeButtonLabel(document.getElementById('btnSidebarReconnectHub'), 'btn_reconnect_hub', '⚡ Reconnect Hub', '⚡');
+  scheduleDataHubAutoReconnect();
+}
+
+function syncBrowserOfflineAnnotations(isConnected) {
   const browserFilter = document.getElementById('browserFilterSelect');
-  if (browserFilter && browserFilter.options) {
-    for (let i = 0; i < browserFilter.options.length; i++) {
-      const opt = browserFilter.options[i];
-      const cleanText = opt.text.replace(/\s*\[Hub Offline\]/g, '').trim();
-      if (!isConnected) {
-        if (opt.value !== 'all' && opt.value !== 'chrome' && opt.value !== detectedBrowserType) {
-          opt.text = `${cleanText} [Hub Offline]`;
-        } else {
-          opt.text = cleanText;
-        }
-      } else {
-        opt.text = cleanText;
-      }
-    }
+  if (!browserFilter || !browserFilter.options) return;
+  const activeDetected = normalizeBrowserSelection(detectedBrowserType, 'chrome');
+  if (_BrowserFilter && typeof _BrowserFilter.annotateBrowserOptionsForOffline === 'function') {
+    _BrowserFilter.annotateBrowserOptionsForOffline(browserFilter, isConnected, activeDetected);
+    return;
   }
+  for (let i = 0; i < browserFilter.options.length; i++) {
+    const opt = browserFilter.options[i];
+    const cleanText = opt.text.replace(/\s*\[Hub Offline\]/g, '').trim();
+    const optVal = normalizeBrowserSelection(opt.value, 'all');
+    opt.text = (!isConnected && optVal !== 'all' && optVal !== activeDetected) ? `${cleanText} [Hub Offline]` : cleanText;
+  }
+}
+
+function updateDataHubStatus(isConnected, registeredBrowsers = []) {
+  const wasConnected = dataHubConnected;
+  dataHubConnected = Boolean(isConnected);
+  if (isConnected) applyHubOnlineStatusDom(registeredBrowsers, wasConnected);
+  else applyHubOfflineStatusDom();
+  syncBrowserOfflineAnnotations(isConnected);
 }
 
 // Defect 12: SQLite Data Hub Auto-Reconnect Backoff Ladder Engine
@@ -6852,9 +6914,10 @@ function processDomainItem(domainName, domainObj, params) {
     return { targetTotalSec, targetTodaySec, item: null };
   }
 
+  const rawFav = domainObj.favicon || getFaviconUrl(domainName);
   const item = {
     domain: domainName,
-    favicon: domainObj.favicon || getFaviconUrl(domainName),
+    favicon: (typeof rawFav === 'string' && /^icons\/(icon\d+\.png)$/i.test(rawFav.trim())) ? `../${rawFav.trim()}` : rawFav,
     computedSeconds: computedSec,
     totalSeconds: targetTotalSec,
     foregroundSeconds: (temporalMode === 'today' ? fgTodaySec : (temporalMode === 'total' || temporalMode === 'daily') ? fgTotalSec : rangeFg),
@@ -7010,7 +7073,9 @@ function renderSecondaryTimeMetrics(kpi) {
  * Universal Rule 28 compliant (<= 30 lines, zero innerHTML).
  */
 function updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr) {
-  if (data && data.activityData && data.activityData.domains && stats && !stats.hourlyBuckets) {
+  const includeLocal = shouldIncludeLocalBrowserData(selectedBrowser, (data && data.detectedBrowser) || detectedBrowserType);
+  const kpiInputData = includeLocal ? data : Object.assign({}, data || {}, { activityData: null });
+  if (includeLocal && data && data.activityData && data.activityData.domains && stats && !stats.hourlyBuckets) {
     if (typeof aggregateDomainsHistoryMap === 'function') {
       const hist = aggregateDomainsHistoryMap(data.activityData.domains);
       if (hist && hist[todayStr] && hist[todayStr].hourlyBuckets) {
@@ -7020,7 +7085,7 @@ function updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr) {
   }
 
   const kpi = (typeof TimeTrackingKpiFeature !== 'undefined' && TimeTrackingKpiFeature.aggregateTimeTrackingKpis)
-    ? TimeTrackingKpiFeature.aggregateTimeTrackingKpis({ data, stats, temporalSubtab, todayStr })
+    ? TimeTrackingKpiFeature.aggregateTimeTrackingKpis({ data: kpiInputData, stats, temporalSubtab, todayStr })
     : {
         todaySec: stats && stats.todaySec ? stats.todaySec : 0,
         dailyAvgSec: stats && stats.dailyAvgSec ? stats.dailyAvgSec : 0,
@@ -7041,227 +7106,191 @@ function updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr) {
 }
 
 function mergeHubListWithLocalActivity(hubList, localDomains, todayStr, isToday) {
-  const base = Array.isArray(hubList) ? hubList : [];
-  const localByKey = {};
-  if (localDomains && typeof localDomains === 'object') {
-    for (const [rawDom, entry] of Object.entries(localDomains)) {
-      const key = String(rawDom || '').trim().toLowerCase();
-      if (!key || !entry || typeof entry !== 'object') continue;
-      const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
-      const comb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
-      const fg = src && typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : comb;
-      const bg = src && typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
-      const sess = (src && (isToday ? src.sessions : entry.sessionCount)) || 1;
-      const trimmed = String(rawDom || '').trim();
-      const canon = key === 'dashboard' ? 'dashboard' : (key === 'extension' ? 'Extension' : trimmed);
-      const prev = localByKey[key];
-      if (!prev) {
-        localByKey[key] = { domain: canon, comb, fg, bg, sessions: sess, favicon: entry.favicon || '', lastActive: entry.lastActive || 0 };
-      } else {
-        prev.comb = Math.max(prev.comb, comb);
-        prev.fg = Math.max(prev.fg, fg);
-        prev.bg = Math.max(prev.bg, bg);
-        prev.sessions = Math.max(prev.sessions, sess);
-        if (!prev.favicon && entry.favicon) prev.favicon = entry.favicon;
-        prev.lastActive = Math.max(prev.lastActive, entry.lastActive || 0);
-      }
-    }
+  const reconciler = (typeof HubActivityReconciler !== 'undefined' && HubActivityReconciler) || (typeof globalThis !== 'undefined' && globalThis.HubActivityReconciler) || null;
+  if (reconciler && typeof reconciler.mergeHubListWithLocalActivity === 'function') {
+    return reconciler.mergeHubListWithLocalActivity(hubList, localDomains, todayStr, { isToday, getFaviconUrl: typeof getFaviconUrl === 'function' ? getFaviconUrl : undefined });
   }
-  const merged = [];
-  const mergedByKey = {};
-  const seen = new Set();
-  for (let i = 0; i < base.length; i++) {
-    const d = base[i];
-    const dom = d && d.domain;
-    const key = String(dom || '').trim().toLowerCase();
+  const canon = (dom) => { const s = String(dom || '').trim(), k = s.toLowerCase(); return k === 'dashboard' ? 'dashboard' : (k === 'extension' ? 'Extension' : s); };
+  const localByKey = {};
+  for (const [rawDom, entry] of Object.entries(localDomains && typeof localDomains === 'object' ? localDomains : {})) {
+    const key = String(rawDom || '').trim().toLowerCase();
+    if (!key || !entry || typeof entry !== 'object') continue;
+    const src = isToday ? (entry.days && entry.days[todayStr]) : entry;
+    const comb = src ? (isToday ? (src.seconds || 0) : (src.totalSeconds || 0)) : 0;
+    const fg = src && typeof src.foregroundSeconds === 'number' ? src.foregroundSeconds : comb;
+    const bg = src && typeof src.backgroundMediaSeconds === 'number' ? src.backgroundMediaSeconds : 0;
+    const sess = (src && (isToday ? src.sessions : entry.sessionCount)) || 1;
+    const prev = localByKey[key];
+    localByKey[key] = prev
+      ? { domain: prev.domain, comb: Math.max(prev.comb, comb), fg: Math.max(prev.fg, fg), bg: Math.max(prev.bg, bg), sessions: Math.max(prev.sessions, sess), favicon: prev.favicon || entry.favicon || '', lastActive: Math.max(prev.lastActive, entry.lastActive || 0) }
+      : { domain: canon(rawDom), comb, fg, bg, sessions: sess, favicon: entry.favicon || '', lastActive: entry.lastActive || 0 };
+  }
+  const merged = [], mergedByKey = {}, seen = new Set();
+  for (const d of (Array.isArray(hubList) ? hubList : [])) {
+    const key = String((d && d.domain) || '').trim().toLowerCase();
     if (!key) continue;
-    const trimmed = String(dom || '').trim();
-    const canon = key === 'dashboard' ? 'dashboard' : (key === 'extension' ? 'Extension' : trimmed);
     const loc = localByKey[key];
     const fg = Math.max(typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || 0), loc ? loc.fg : 0);
     const bg = Math.max(typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0), loc ? loc.bg : 0);
     const comb = Math.max(typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0), loc ? loc.comb : 0);
     if (!seen.has(key)) {
       seen.add(key);
-      mergedByKey[key] = { ...d, domain: canon, foreground_seconds: fg, background_media_seconds: bg, combined_seconds: comb };
+      mergedByKey[key] = { ...d, domain: canon(d.domain), foreground_seconds: fg, background_media_seconds: bg, combined_seconds: comb };
       merged.push(mergedByKey[key]);
     } else {
-      const existing = mergedByKey[key];
-      existing.foreground_seconds = Math.max(existing.foreground_seconds || 0, fg);
-      existing.background_media_seconds = Math.max(existing.background_media_seconds || 0, bg);
-      existing.combined_seconds = Math.max(existing.combined_seconds || 0, comb);
+      mergedByKey[key].foreground_seconds = Math.max(mergedByKey[key].foreground_seconds || 0, fg);
+      mergedByKey[key].background_media_seconds = Math.max(mergedByKey[key].background_media_seconds || 0, bg);
+      mergedByKey[key].combined_seconds = Math.max(mergedByKey[key].combined_seconds || 0, comb);
     }
   }
   for (const key of Object.keys(localByKey)) {
     const loc = localByKey[key];
-    if (seen.has(key) || !loc || loc.comb <= 0) continue;
-    seen.add(key);
-    merged.push({
-      domain: loc.domain,
-      foreground_seconds: loc.fg,
-      background_media_seconds: loc.bg,
-      combined_seconds: loc.comb,
-      session_count: loc.sessions || 1,
-      favicon_url: loc.favicon || getFaviconUrl(loc.domain),
-      last_active: loc.lastActive || Date.now()
-    });
+    if (!seen.has(key) && loc && loc.comb > 0) merged.push({ domain: loc.domain, foreground_seconds: loc.fg, background_media_seconds: loc.bg, combined_seconds: loc.comb, session_count: loc.sessions || 1, favicon_url: loc.favicon || getFaviconUrl(loc.domain), last_active: loc.lastActive || Date.now() });
   }
   return merged;
 }
 
-function renderTimeTrackingTab(data) {
-  let stats;
+function buildEmptyTrackingStatsFallback(firstTrackedDate, historyDays = 1) {
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.buildEmptyTrackingStats === 'function') {
+    return _HubActivityReconciler.buildEmptyTrackingStats(firstTrackedDate, historyDays);
+  }
+  return {
+    items: [],
+    totalSec: 0,
+    todaySec: 0,
+    dailyAvgSec: 0,
+    historyDays: Math.max(1, historyDays || 1),
+    firstTrackedDate: firstTrackedDate || '',
+    activeTemporalSum: 0,
+    topDomain: null
+  };
+}
 
-  if (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.domain_distribution)) {
-    const historyDays = Math.max(1, dataHubAnalytics.total_tracked_days || 1);
-    const firstTrackedDate = dataHubAnalytics.first_tracked_date || dataHubAnalytics.query_date || formatYMD(new Date());
-    const todayStr = (data && data.todayStr) || formatYMD(new Date());
-    const localDomains = (data && data.activityData && data.activityData.domains) || null;
+function buildHubTrackingStatsInline(rawList, opts) {
+  const { mode, temporalMode, historyDays, firstTrackedDate, allTimeSec, todaySec } = opts;
+  const items = rawList.map(d => {
+    const modeSec = getDomainSecondsForMode(d, mode);
+    const computedSec = (temporalMode === 'daily')
+      ? ((opts.dailyAvgSec > 0 && allTimeSec > 0) ? Math.round(opts.dailyAvgSec * (modeSec / allTimeSec)) : Math.round(modeSec / historyDays))
+      : modeSec;
+    return {
+      domain: d.domain,
+      favicon: normalizeDashboardIconUrl(d.favicon_url || getFaviconUrl(d.domain)),
+      computedSeconds: computedSec,
+      totalSeconds: modeSec,
+      foregroundSeconds: (typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || d.seconds || 0)),
+      backgroundMediaSeconds: (typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0)),
+      combinedSeconds: (typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0)),
+      todaySeconds: (temporalMode === 'today' ? modeSec : 0),
+      dailyAvgSeconds: Math.round(modeSec / historyDays),
+      sessions: d.session_count || d.sessionCount || 1,
+      lastActive: (d.last_active ? (d.last_active > 1e11 ? d.last_active : d.last_active * 1000) : (d.lastActive || Date.now())),
+      isInternal: isInternalDomain(d.domain)
+    };
+  }).filter(item => (mode === 'background_media' ? item.computedSeconds > 0 : (item.computedSeconds > 0 || (temporalMode === 'total' && item.combinedSeconds > 0))));
 
-    // Merge Data Hub distribution with live local activityData, then filter by selectedDomainCategory
-    const rawTodayList = mergeHubListWithLocalActivity(dataHubAnalytics.domain_distribution, localDomains, todayStr, true).filter(d => {
-      const isInternal = isInternalDomain(d.domain);
-      if (selectedDomainCategory === 'web' && isInternal) return false;
-      if (selectedDomainCategory === 'internal' && !isInternal) return false;
-      return true;
+  const activeTemporalSum = (temporalMode === 'today')
+    ? todaySec
+    : (temporalMode === 'daily')
+      ? opts.dailyAvgSec
+      : items.reduce((acc, it) => acc + it.computedSeconds, 0);
+  items.forEach((it) => {
+    it.ratio = activeTemporalSum > 0 ? (it.computedSeconds / activeTemporalSum) : 0;
+    it.ratioPercent = (it.ratio * 100).toFixed(1);
+  });
+  items.sort((a, b) => b.computedSeconds - a.computedSeconds);
+  const topDomain = (items.length > 0 && items[0].computedSeconds > 0) ? items[0] : null;
+  return { items, totalSec: allTimeSec, todaySec, dailyAvgSec: opts.dailyAvgSec, historyDays, firstTrackedDate, activeTemporalSum, topDomain };
+}
+
+function matchesSelectedDomainCategory(d) {
+  if (!d || !d.domain) return false;
+  const isInternal = isInternalDomain(d.domain);
+  if (selectedDomainCategory === 'web' && isInternal) return false;
+  return !(selectedDomainCategory === 'internal' && !isInternal);
+}
+
+function computeHubRangeTrackingStats(cfg) {
+  const datesList = resolveTemporalDateRange(temporalSubtab, cfg.todayStr, customStartDate, customEndDate);
+  if (_HubActivityReconciler && typeof _HubActivityReconciler.resolveHubRangeStats === 'function') {
+    return _HubActivityReconciler.resolveHubRangeStats({
+      dataHubAnalytics, localActivityData: cfg.includeLocal ? cfg.safeData.activityData : null,
+      temporalMode: temporalSubtab, todayStr: cfg.todayStr, datesList, selectedBrowser,
+      detectedBrowser: cfg.safeData.detectedBrowser || detectedBrowserType, selectedTrackingMode,
+      selectedDomainCategory, rawTodayList: cfg.rawTodayList, rawAllTimeList: cfg.rawAllTimeList,
+      allTimeSec: cfg.allTimeSec, todaySec: cfg.todaySec, dailyAvgSec: cfg.dailyAvgSec,
+      historyDays: cfg.historyDays, firstTrackedDate: cfg.firstTrackedDate,
+      isInternalFn: isInternalDomain, getFaviconFn: getFaviconUrl, processLocalRangeFn: processTimeTrackingData
     });
+  }
+  if (cfg.includeLocal && normalizeBrowserSelection(selectedBrowser, 'all') !== 'all' && cfg.safeData.activityData && cfg.safeData.activityData.domains) {
+    const st = processTimeTrackingData(cfg.safeData.activityData, temporalSubtab, cfg.todayStr);
+    st.totalSec = cfg.allTimeSec || st.totalSec;
+    st.todaySec = cfg.todaySec || st.todaySec;
+    st.firstTrackedDate = cfg.firstTrackedDate || st.firstTrackedDate;
+    return st;
+  }
+  const isTodayOnly = datesList.length === 1 && datesList[0] === cfg.todayStr;
+  const effDays = Math.max(1, Math.min(datesList.length || cfg.historyDays, cfg.historyDays));
+  return buildHubTrackingStatsInline(isTodayOnly ? cfg.rawTodayList : cfg.rawAllTimeList, {
+    mode: selectedTrackingMode, temporalMode: temporalSubtab, historyDays: effDays,
+    firstTrackedDate: cfg.firstTrackedDate, allTimeSec: cfg.allTimeSec, todaySec: cfg.todaySec, dailyAvgSec: cfg.dailyAvgSec
+  });
+}
 
-    const allTimeBase = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0)
-      ? dataHubAnalytics.all_time_domain_distribution
-      : (dataHubAnalytics.domain_distribution || []);
-    const rawAllTimeList = mergeHubListWithLocalActivity(allTimeBase, localDomains, todayStr, false).filter(d => {
-      const isInternal = isInternalDomain(d.domain);
-      if (selectedDomainCategory === 'web' && isInternal) return false;
-      if (selectedDomainCategory === 'internal' && !isInternal) return false;
-      return true;
-    });
+function computeHubTimeTrackingStats(safeData, todayStr, includeLocal) {
+  const historyDays = Math.max(1, dataHubAnalytics.total_tracked_days || 1);
+  const firstTrackedDate = dataHubAnalytics.first_tracked_date || dataHubAnalytics.query_date || todayStr;
+  const localDomains = includeLocal ? ((safeData.activityData && safeData.activityData.domains) || null) : null;
+  const rawTodayList = mergeHubListWithLocalActivity(dataHubAnalytics.domain_distribution, localDomains, todayStr, true).filter(matchesSelectedDomainCategory);
+  const allTimeBase = (Array.isArray(dataHubAnalytics.all_time_domain_distribution) && dataHubAnalytics.all_time_domain_distribution.length > 0) ? dataHubAnalytics.all_time_domain_distribution : (dataHubAnalytics.domain_distribution || []);
+  const rawAllTimeList = mergeHubListWithLocalActivity(allTimeBase, localDomains, todayStr, false).filter(matchesSelectedDomainCategory);
+  const todaySec = rawTodayList.reduce((acc, curr) => acc + getDomainSecondsForMode(curr, selectedTrackingMode), 0);
+  const allTimeSec = rawAllTimeList.reduce((acc, curr) => acc + getDomainSecondsForMode(curr, selectedTrackingMode), 0);
+  const dailyAvgSec = Math.round(allTimeSec / historyDays);
+  const isRangeMode = (temporalSubtab === 'yesterday' || temporalSubtab === '7d' || temporalSubtab === '30d' || temporalSubtab === 'custom');
+  if (isRangeMode) {
+    return computeHubRangeTrackingStats({ safeData, todayStr, includeLocal, rawTodayList, rawAllTimeList, allTimeSec, todaySec, dailyAvgSec, historyDays, firstTrackedDate });
+  }
+  return buildHubTrackingStatsInline((temporalSubtab === 'today') ? rawTodayList : rawAllTimeList, {
+    mode: selectedTrackingMode, temporalMode: temporalSubtab, historyDays, firstTrackedDate, allTimeSec, todaySec, dailyAvgSec
+  });
+}
 
-    // Recompute category-filtered totals for metric cards strictly summing mode-specific seconds
-    const todaySec = rawTodayList.reduce((acc, curr) => acc + getDomainSecondsForMode(curr, selectedTrackingMode), 0);
-    const allTimeSec = rawAllTimeList.reduce((acc, curr) => acc + getDomainSecondsForMode(curr, selectedTrackingMode), 0);
-    const dailyAvgSec = Math.round(allTimeSec / historyDays);
-
-    const isRangeMode = (temporalSubtab === 'yesterday' || temporalSubtab === '7d' || temporalSubtab === '30d' || temporalSubtab === 'custom');
-
-    if (isRangeMode && data && data.activityData && data.activityData.domains) {
-      const todayStr = (data && data.todayStr) || formatYMD(new Date());
-      stats = processTimeTrackingData(data.activityData, temporalSubtab, todayStr);
-      stats.totalSec = allTimeSec || stats.totalSec;
-      stats.todaySec = todaySec || stats.todaySec;
-      stats.firstTrackedDate = firstTrackedDate || stats.firstTrackedDate;
-    } else {
-      let rawItems = [];
-      let activeTemporalSum = 0;
-
-      if (temporalSubtab === 'today') {
-        rawItems = rawTodayList;
-        activeTemporalSum = todaySec;
-      } else if (temporalSubtab === 'daily') {
-        rawItems = rawAllTimeList;
-        activeTemporalSum = dailyAvgSec;
-      } else { // 'total' or fallback
-        rawItems = rawAllTimeList;
-        activeTemporalSum = allTimeSec;
-      }
-
-      const items = rawItems.map(d => {
-        const modeSec = getDomainSecondsForMode(d, selectedTrackingMode);
-        let computedSec = modeSec;
-        if (temporalSubtab === 'daily') {
-          computedSec = (dailyAvgSec > 0 && allTimeSec > 0)
-            ? Math.round(dailyAvgSec * (modeSec / allTimeSec))
-            : Math.round(modeSec / historyDays);
-        } else {
-          computedSec = modeSec;
-        }
-
-        const ratio = activeTemporalSum > 0 ? (computedSec / activeTemporalSum) : 0;
-        const ratioPercent = (ratio * 100).toFixed(1);
-
-        return {
-          domain: d.domain,
-          favicon: d.favicon_url || getFaviconUrl(d.domain),
-          computedSeconds: computedSec,
-          totalSeconds: modeSec,
-          foregroundSeconds: (typeof d.foreground_seconds === 'number' ? d.foreground_seconds : (d.foregroundSeconds || d.seconds || 0)),
-          backgroundMediaSeconds: (typeof d.background_media_seconds === 'number' ? d.background_media_seconds : (d.backgroundMediaSeconds || 0)),
-          combinedSeconds: (typeof d.combined_seconds === 'number' ? d.combined_seconds : (d.combinedSeconds || d.totalSeconds || d.seconds || 0)),
-          todaySeconds: (temporalSubtab === 'today' ? modeSec : 0),
-          dailyAvgSeconds: Math.round(modeSec / historyDays),
-          sessions: d.session_count || d.sessionCount || 1,
-          lastActive: (d.last_active ? (d.last_active > 1e11 ? d.last_active : d.last_active * 1000) : (d.lastActive || Date.now())),
-          ratio,
-          ratioPercent,
-          isInternal: isInternalDomain(d.domain)
-        };
-      }).filter(item => {
-        if (selectedTrackingMode === 'background_media') {
-          return item.computedSeconds > 0;
-        }
-        return item.computedSeconds > 0 || (temporalSubtab === 'total' && item.combinedSeconds > 0);
-      });
-
-      items.sort((a, b) => b.computedSeconds - a.computedSeconds);
-      const topDomain = (items.length > 0 && items[0].computedSeconds > 0) ? items[0] : null;
-
-      stats = {
-        items,
-        totalSec: allTimeSec,
-        todaySec: todaySec,
-        dailyAvgSec: dailyAvgSec,
-        historyDays: historyDays,
-        firstTrackedDate: firstTrackedDate,
-        activeTemporalSum: activeTemporalSum,
-        topDomain
-      };
+function computeTimeTrackingStats(safeData, todayStr, includeLocal) {
+  try {
+    if (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.domain_distribution)) {
+      return computeHubTimeTrackingStats(safeData, todayStr, includeLocal);
     }
-  } else {
-    const actData = data.activityData || {};
-    const todayStr = data.todayStr || formatYMD(new Date());
-    stats = processTimeTrackingData(actData, temporalSubtab, todayStr);
+    if (includeLocal) return processTimeTrackingData(safeData.activityData || {}, temporalSubtab, todayStr);
+    return buildEmptyTrackingStatsFallback(todayStr, 1);
+  } catch (aggErr) {
+    console.warn('[renderTimeTrackingTab] aggregation fallback:', aggErr);
+    return buildEmptyTrackingStatsFallback(todayStr, 1);
   }
+}
+
+function renderTimeTrackingPanels(data, safeData, stats, todayStr) {
+  const panels = [
+    ['updateTimeTrackingKpiView', () => updateTimeTrackingKpiView(safeData, stats, temporalSubtab, todayStr)],
+    ['renderDonutChart', () => renderDonutChart(stats.items, stats.activeTemporalSum, temporalSubtab)],
+    ['renderTopDistributionBars', () => renderTopDistributionBars(stats.items, stats.activeTemporalSum)],
+    ['renderDomainTable', () => renderDomainTable(stats.items)],
+    ['updateProductivityMetrics', () => updateProductivityMetrics(stats.items)],
+    ['updateChronoHeatmap', () => updateChronoHeatmap(data)]
+  ];
+  for (const [label, fn] of panels) {
+    try { fn(); } catch (e) { console.warn(`[renderTimeTrackingTab] ${label} error:`, e); }
+  }
+}
+
+function renderTimeTrackingTab(data) {
+  const safeData = (data && typeof data === 'object') ? data : {};
+  const todayStr = safeData.todayStr || formatYMD(new Date());
+  const includeLocal = shouldIncludeLocalBrowserData(selectedBrowser, safeData.detectedBrowser || detectedBrowserType);
+  const stats = computeTimeTrackingStats(safeData, todayStr, includeLocal);
   activeTrackingStats = stats;
-
-  // 1. Metric Cards (Symmetrical 5x2 Bento Grid)
-  const todayStr = (data && data.todayStr) || formatYMD(new Date());
-  try {
-    updateTimeTrackingKpiView(data, stats, temporalSubtab, todayStr);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] updateTimeTrackingKpiView error:', e);
-  }
-
-  // 2. SVG Donut Chart
-  try {
-    renderDonutChart(stats.items, stats.activeTemporalSum, temporalSubtab);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] renderDonutChart error:', e);
-  }
-
-  // 3. Top 5 Distribution Bars
-  try {
-    renderTopDistributionBars(stats.items, stats.activeTemporalSum);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] renderTopDistributionBars error:', e);
-  }
-
-  // 4. Domain Breakdown Table
-  try {
-    renderDomainTable(stats.items);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] renderDomainTable error:', e);
-  }
-
-  // 5. Phase 1: Productivity Score & Heatmap
-  try {
-    updateProductivityMetrics(stats.items);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] updateProductivityMetrics error:', e);
-  }
-  try {
-    updateChronoHeatmap(data);
-  } catch (e) {
-    console.warn('[renderTimeTrackingTab] updateChronoHeatmap error:', e);
-  }
+  renderTimeTrackingPanels(data, safeData, stats, todayStr);
 }
 
 function renderDonutChart(items, totalSeconds, subtab) {
@@ -7417,7 +7446,7 @@ function renderTopDistributionBars(items, totalSeconds) {
     row.innerHTML = `
       <div class="top-bar-meta">
         <span class="top-bar-domain">
-          <img src="${escapeHtml(item.favicon || '../icons/icon16.png')}" alt="" class="domain-mini-favicon">
+          <img src="${escapeHtml(normalizeDashboardIconUrl(item.favicon, '../icons/icon32.png'))}" alt="" class="domain-mini-favicon">
           ${escapeHtml(item.domain)}
         </span>
         <span class="top-bar-stat">
@@ -7472,6 +7501,10 @@ function renderDomainTable(items) {
   }
 
   if (countBadge) countBadge.textContent = t('domain_count_suffix', filtered.length);
+
+  if (_DomainTable && typeof _DomainTable.hasActiveSelectionInNode === 'function' && _DomainTable.hasActiveSelectionInNode(tbody, document)) {
+    return;
+  }
 
   if (filtered.length === 0) {
     while (tbody.firstChild) {
@@ -7551,7 +7584,8 @@ function renderDomainTable(items) {
     const domLower = String(it.domain || '').toLowerCase();
     const displayDomain = domLower === 'dashboard' ? 'dashboard' : (domLower === 'extension' ? 'Extension' : (it.domain || ''));
     const favImg = document.createElement('img');
-    favImg.src = isInternal ? '../icons/icon32.png' : (it.favicon || '../icons/icon32.png');
+    const normFav = (typeof it.favicon === 'string' && /^icons\/(icon\d+\.png)$/i.test(it.favicon.trim())) ? `../${it.favicon.trim()}` : it.favicon;
+    favImg.src = isInternal ? '../icons/icon32.png' : (normFav || '../icons/icon32.png');
     favImg.alt = '';
     favImg.className = 'domain-fav';
     favImg.addEventListener('error', () => {
@@ -7755,75 +7789,31 @@ function getMediaItemDuration(item) {
 function resolveUnifiedMediaHistory(bgList, hubList) {
   const hasBg = Array.isArray(bgList) && bgList.length > 0;
   const hasHub = Array.isArray(hubList) && hubList.length > 0;
-
   if (!hasBg && !hasHub) return [];
-
+  const isInternal = (item) => (typeof isInternalMediaEntry === 'function' ? isInternalMediaEntry(item) : (!item || /^(dashboard|extension|web|unknown)$/i.test(String(item.domain || item.platform || '').trim()) || /^(chrome-extension|edge-extension|moz-extension|chrome|edge|about):/i.test(String(item.url || '').trim()) || String(item.url || '').toLowerCase().includes('dashboard/dashboard.html')));
+  const getDuration = (item) => (typeof getMediaItemDuration === 'function' ? getMediaItemDuration(item) : Number(item && (item.watchDuration ?? item.watch_duration_seconds ?? item.duration) || 0));
+  const getItemKey = (item) => (!item ? null : (item.id ? String(item.id) : (item.session_id ? String(item.session_id) : `${item.domain || item.platform || 'unknown'}::${item.title || ''}::${item.timestamp || 0}`)));
   const mergedMap = new Map();
-
-  const isInternal = (typeof isInternalMediaEntry === 'function')
-    ? isInternalMediaEntry
-    : (item) => {
-        if (!item) return true;
-        const dom = String(item.domain || item.platform || '').toLowerCase().trim();
-        const u = String(item.url || '').toLowerCase().trim();
-        return dom === 'dashboard' || dom === 'extension' || dom === 'web' || dom === 'unknown' ||
-               u.startsWith('chrome-extension://') || u.startsWith('edge-extension://') ||
-               u.startsWith('moz-extension://') || u.startsWith('chrome://') || u.startsWith('edge://') ||
-               u.startsWith('about:') || u.includes('dashboard/dashboard.html');
-      };
-
-  const getDuration = (typeof getMediaItemDuration === 'function')
-    ? getMediaItemDuration
-    : (item) => (item ? Number(item.watchDuration ?? item.watch_duration_seconds ?? item.duration ?? 0) : 0);
-
-  const getItemKey = (item) => {
-    if (!item) return null;
-    if (item.id) return String(item.id);
-    if (item.session_id) return String(item.session_id);
-    const domain = item.domain || item.platform || 'unknown';
-    const title = item.title || '';
-    const ts = item.timestamp || 0;
-    return `${domain}::${title}::${ts}`;
-  };
-
-  // Add Data Hub records first (with internal & sub-5s filtering)
-  if (hasHub) {
-    for (const item of hubList) {
-      if (!item || isInternal(item) || getDuration(item) < 5) continue;
-      const key = getItemKey(item);
-      if (key) {
-        mergedMap.set(key, Object.assign({}, item));
-      }
-    }
+  for (const item of (hasHub ? hubList : [])) {
+    if (!item || isInternal(item) || getDuration(item) < 5) continue;
+    const key = getItemKey(item);
+    if (key) mergedMap.set(key, Object.assign({}, item));
   }
-
-  // Overlay background records (with internal & sub-5s filtering)
-  if (hasBg) {
-    for (const item of bgList) {
-      if (!item || isInternal(item) || getDuration(item) < 5) continue;
-      const key = getItemKey(item);
-      if (key) {
-        const existing = mergedMap.get(key);
-        if (existing) {
-          const higherWatch = Math.max(getDuration(item), getDuration(existing));
-          const mostRecentTs = existing.timestamp || item.timestamp || 0;
-          const mostRecentUpdate = Math.max(item.lastUpdated || item.timestamp || 0, existing.lastUpdated || existing.timestamp || 0);
-
-          mergedMap.set(key, Object.assign({}, existing, item, {
-            watchDuration: higherWatch,
-            timestamp: mostRecentTs,
-            lastUpdated: mostRecentUpdate,
-            isPlaying: Boolean(item.isPlaying || existing.isPlaying)
-          }));
-        } else {
-          mergedMap.set(key, Object.assign({}, item));
-        }
-      }
-    }
+  for (const item of (hasBg ? bgList : [])) {
+    if (!item || isInternal(item) || getDuration(item) < 5) continue;
+    const key = getItemKey(item);
+    if (!key) continue;
+    const existing = mergedMap.get(key);
+    mergedMap.set(key, existing ? Object.assign({}, existing, item, {
+      watchDuration: Math.max(getDuration(item), getDuration(existing)),
+      timestamp: existing.timestamp || item.timestamp || 0,
+      lastUpdated: Math.max(item.lastUpdated || item.timestamp || 0, existing.lastUpdated || existing.timestamp || 0),
+      isPlaying: Boolean(item.isPlaying || existing.isPlaying)
+    }) : Object.assign({}, item));
   }
-
-  const result = Array.from(mergedMap.values()).filter(item => !isInternal(item) && getDuration(item) >= 5);
-  return result.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  return Array.from(mergedMap.values())
+    .filter((item) => !isInternal(item) && getDuration(item) >= 5)
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
 /**
@@ -7871,7 +7861,9 @@ function updateMediaAnalyticsKpiView(history, pm, activeStreams) {
 
 function renderMediaAnalyticsTab(data) {
   const safeData = data || dashboardData || {};
-  const rawBgHistory = Array.isArray(safeData.mediaHistory) ? safeData.mediaHistory : [];
+  const includeLocal = shouldIncludeLocalBrowserData(selectedBrowser, safeData.detectedBrowser || detectedBrowserType);
+  const rawList = Array.isArray(safeData.mediaHistory) ? safeData.mediaHistory : [];
+  const rawBgHistory = includeLocal ? rawList : filterMediaRecordsByBrowser(rawList, selectedBrowser);
   const history = resolveUnifiedMediaHistory(rawBgHistory, mediaHistoryData);
 
   // Synchronize in-memory datasets so re-renders, searches, and exports stay 100% in sync
@@ -8896,118 +8888,138 @@ function updateHeroProgressFromEvent(e) {
 // Core Dashboard Refresh & IPC Sync
 // =============================================================================
 
+function syncTrackingPausedBanner(isPaused) {
+  const banner = document.getElementById('trackingPausedBanner');
+  if (!banner) return;
+  const paused = Boolean(isPaused);
+  banner.classList.toggle('hidden', !paused);
+  banner.style.display = paused ? 'flex' : 'none';
+}
+
+function initTrackingPausedBannerControls() {
+  const btn = document.getElementById('btnResumeTrackingBanner');
+  if (!btn || btn.dataset.bound === '1') return;
+  btn.dataset.bound = '1';
+  btn.addEventListener('click', () => {
+    btn.disabled = true;
+    safeRuntimeSendMessage({ type: 'TOGGLE_TRACKING_PAUSE', paused: false }, (res) => {
+      btn.disabled = false;
+      const nextPaused = (res && typeof res.isTrackingPaused === 'boolean') ? res.isTrackingPaused : false;
+      syncTrackingPausedBanner(nextPaused);
+      refreshDashboard(true);
+    });
+  });
+}
+
+function applyIncomingDashboardBaseState(response) {
+  dashboardData = response;
+  dataHubConnected = Boolean(response.dataHubConnected);
+  detectedBrowserType = normalizeBrowserSelection(response.detectedBrowser || 'chrome', 'chrome');
+  if (typeof response.isTrackingPaused === 'boolean') {
+    syncTrackingPausedBanner(response.isTrackingPaused);
+  }
+  updateHUDStatus(Boolean(response.wsConnected));
+  if (response.settings) populateSettingsForm(response.settings);
+  if (response.sleepTimerSettings) populateSleepSettingsForm(response.sleepTimerSettings);
+  const normBrowser = normalizeBrowserSelection(selectedBrowser, 'all');
+  const normMode = normalizeTrackingModeSelection(selectedTrackingMode);
+  const currentHubKey = `${normBrowser}::${normMode}::${temporalSubtab}`;
+  if (lastMediaBrowserFilter !== normBrowser) { mediaHistoryData = []; lastMediaBrowserFilter = normBrowser; }
+  if (lastHubQueryKey && lastHubQueryKey !== currentHubKey) { dataHubAnalytics = null; consecutiveHubQueryTimeouts = 0; }
+  return { normBrowser, normMode, currentHubKey };
+}
+
+function handleHubQueryResult(hubRes, stateFlags) {
+  if (hubRes) {
+    dataHubAnalytics = hubRes;
+    lastHubQueryKey = stateFlags.currentHubKey;
+    consecutiveHubQueryTimeouts = 0;
+    updateDataHubStatus(true, hubRes.registered_browsers || []);
+    return;
+  }
+  const canKeepTransient = !stateFlags.hubExplicitlyOffline && !stateFlags.hubGotReply && dataHubAnalytics && lastHubQueryKey === stateFlags.currentHubKey && consecutiveHubQueryTimeouts < 2;
+  if (canKeepTransient) { consecutiveHubQueryTimeouts++; return; }
+  dataHubAnalytics = null;
+  consecutiveHubQueryTimeouts = 0;
+  updateDataHubStatus(false);
+}
+
+async function queryDashboardHubAnalytics(response, queryState, reqSeq) {
+  if (!dataHubConnected) {
+    dataHubAnalytics = null;
+    consecutiveHubQueryTimeouts = 0;
+    updateDataHubStatus(false);
+    return true;
+  }
+  let hubExplicitlyOffline = false, hubGotReply = false;
+  try {
+    const hubRes = await new Promise((res) => {
+      const timer = setTimeout(() => res(null), 1500);
+      safeRuntimeSendMessage({
+        type: 'QUERY_DATA_HUB', query: 'ANALYTICS', browser: queryState.normBrowser,
+        tracking_mode: queryState.normMode, temporal_range: temporalSubtab, date: response.todayStr || formatYMD(new Date())
+      }, (hr) => {
+        hubGotReply = true;
+        clearTimeout(timer);
+        if (hr && hr.offline) hubExplicitlyOffline = true;
+        res((!hr || !hr.success) ? null : (hr.data || null));
+      });
+    });
+    if (reqSeq !== refreshSequenceId) return false;
+    handleHubQueryResult(hubRes, { currentHubKey: queryState.currentHubKey, hubExplicitlyOffline, hubGotReply });
+  } catch (_) {
+    if (reqSeq !== refreshSequenceId) return false;
+    dataHubAnalytics = null;
+    consecutiveHubQueryTimeouts = 0;
+    updateDataHubStatus(false);
+  }
+  return true;
+}
+
+function mapHubMediaSessionRecord(m) {
+  return {
+    id: m.session_id, title: m.title || 'Web Media', platform: m.domain, domain: m.domain, url: m.url || '',
+    mediaType: 'video', resolution: m.resolution_label || 'Standard', watchDuration: Math.round(m.watch_duration_seconds || 0),
+    videoDuration: 0, averageVolume: Math.round((m.average_volume || 1.0) * 100), peakVolume: Math.round((m.peak_volume || 1.0) * 100),
+    lowVolume: 0, timestamp: (m.started_at ? m.started_at * 1000 : Date.now()), lastUpdated: (m.ended_at ? m.ended_at * 1000 : Date.now()),
+    browser_type: m.browser_type, isPlaying: false
+  };
+}
+
+function syncUnifiedMediaHistory(response, normBrowser) {
+  const includeLocal = shouldIncludeLocalBrowserData(normBrowser, detectedBrowserType);
+  const rawSessions = (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.recent_media_sessions)) ? dataHubAnalytics.recent_media_sessions : [];
+  const hubMediaSessions = rawSessions.length > 0 ? filterMediaRecordsByBrowser(rawSessions.map(mapHubMediaSessionRecord), normBrowser) : [];
+  const rawBgMedia = Array.isArray(response.mediaHistory) ? response.mediaHistory : [];
+  const scopedBgMedia = includeLocal ? rawBgMedia : filterMediaRecordsByBrowser(rawBgMedia, normBrowser);
+  const scopedHubSource = (dataHubConnected && dataHubAnalytics) ? hubMediaSessions : [];
+  const unifiedHistory = resolveUnifiedMediaHistory(scopedBgMedia, scopedHubSource);
+  mediaHistoryData = unifiedHistory;
+  response.mediaHistory = unifiedHistory;
+  if (dashboardData) dashboardData.mediaHistory = unifiedHistory;
+}
+
+function applyDashboardRefreshRender(response) {
+  try { updateChronoHeatmap(dashboardData || response); } catch (_) {}
+  renderTimeTrackingTab(response);
+  renderMediaAnalyticsTab(dashboardData || response);
+  if (currentTab === 'media') renderMediaHistoryTable(mediaHistoryData);
+}
+
 function refreshDashboard(forceRefresh = false) {
+  const reqSeq = ++refreshSequenceId;
+  activeRefreshCount++;
+  const finishRefresh = (resolve, val) => { activeRefreshCount = Math.max(0, activeRefreshCount - 1); resolve(val); };
   return new Promise((resolve) => {
-    safeRuntimeSendMessage({
-      type: 'GET_DASHBOARD_DATA',
-      forceRefresh: Boolean(forceRefresh)
-    }, async (response) => {
-      if (!response) {
-        resolve(null);
-        return;
-      }
-
-      dashboardData = response;
-      dataHubConnected = Boolean(response.dataHubConnected);
-      detectedBrowserType = response.detectedBrowser || 'chrome';
-
-      // Immediately render Chrono Heatmap with incoming live data to eliminate blank default boxes
-      try {
-        updateChronoHeatmap(response);
-      } catch (_) {}
-
-      // HUD status
-      updateHUDStatus(Boolean(response.wsConnected));
-
-      // Settings
-      if (response.settings) {
-        populateSettingsForm(response.settings);
-      }
-      if (response.sleepTimerSettings) {
-        populateSleepSettingsForm(response.sleepTimerSettings);
-      }
-
-      // If Standalone Data Hub is connected, query analytics for the selected browser filter
-      if (dataHubConnected) {
-        try {
-          const hubRes = await new Promise((res) => {
-            const timer = setTimeout(() => res(null), 1500);
-            safeRuntimeSendMessage({
-              type: 'QUERY_DATA_HUB',
-              query: 'ANALYTICS',
-              browser: selectedBrowser,
-              tracking_mode: selectedTrackingMode,
-              date: response.todayStr || formatYMD(new Date())
-            }, (hr) => {
-              clearTimeout(timer);
-              if (!hr || !hr.success) {
-                res(null);
-              } else {
-                res(hr.data || null);
-              }
-            });
-          });
-
-          if (hubRes) {
-            dataHubAnalytics = hubRes;
-            updateDataHubStatus(true, hubRes.registered_browsers || []);
-          } else {
-            dataHubAnalytics = null;
-            updateDataHubStatus(false);
-          }
-        } catch (_) {
-          dataHubAnalytics = null;
-          updateDataHubStatus(false);
-        }
-      } else {
-        dataHubAnalytics = null;
-        updateDataHubStatus(false);
-      }
-
-      // Media History Sync from Data Hub if available
-      let hubMediaSessions = [];
-      if (dataHubConnected && dataHubAnalytics && Array.isArray(dataHubAnalytics.recent_media_sessions) && dataHubAnalytics.recent_media_sessions.length > 0) {
-        hubMediaSessions = dataHubAnalytics.recent_media_sessions.map(m => ({
-          id: m.session_id,
-          title: m.title || 'Web Media',
-          platform: m.domain,
-          domain: m.domain,
-          url: m.url || '',
-          mediaType: 'video',
-          resolution: m.resolution_label || 'Standard',
-          watchDuration: Math.round(m.watch_duration_seconds || 0),
-          videoDuration: 0,
-          averageVolume: Math.round((m.average_volume || 1.0) * 100),
-          peakVolume: Math.round((m.peak_volume || 1.0) * 100),
-          lowVolume: 0,
-          timestamp: (m.started_at ? m.started_at * 1000 : Date.now()),
-          lastUpdated: (m.ended_at ? m.ended_at * 1000 : Date.now()),
-          browser_type: m.browser_type,
-          isPlaying: false
-        }));
-      }
-
-      // Unify extension storage history and SQLite Data Hub history
-      const unifiedHistory = resolveUnifiedMediaHistory(
-        response.mediaHistory,
-        hubMediaSessions.length > 0 ? hubMediaSessions : mediaHistoryData
-      );
-      mediaHistoryData = unifiedHistory;
-      response.mediaHistory = unifiedHistory;
-      if (dashboardData) {
-        dashboardData.mediaHistory = unifiedHistory;
-      }
-
-      // Render active tabs
-      try {
-        updateChronoHeatmap(dashboardData || response);
-      } catch (_) {}
-      renderTimeTrackingTab(response);
-      renderMediaAnalyticsTab(dashboardData || response);
-      if (currentTab === 'media') {
-        renderMediaHistoryTable(mediaHistoryData);
-      }
-      resolve(response);
+    safeRuntimeSendMessage({ type: 'GET_DASHBOARD_DATA', forceRefresh: Boolean(forceRefresh) }, async (response) => {
+      if (!response || reqSeq !== refreshSequenceId) return finishRefresh(resolve, null);
+      const queryState = applyIncomingDashboardBaseState(response);
+      try { updateChronoHeatmap(response); } catch (_) {}
+      const stillCurrent = await queryDashboardHubAnalytics(response, queryState, reqSeq);
+      if (!stillCurrent || reqSeq !== refreshSequenceId) return finishRefresh(resolve, null);
+      syncUnifiedMediaHistory(response, queryState.normBrowser);
+      applyDashboardRefreshRender(response);
+      finishRefresh(resolve, response);
     });
   });
 }
@@ -9297,7 +9309,9 @@ class OmniCommandPaletteController {
     const seenLower = new Set();
     const rawCandidates = [];
 
-    if (typeof dashboardData !== 'undefined' && dashboardData && dashboardData.activityData) {
+    const allowLocal = typeof shouldIncludeLocalBrowserData !== 'function'
+      || shouldIncludeLocalBrowserData(typeof selectedBrowser !== 'undefined' ? selectedBrowser : 'all', typeof detectedBrowserType !== 'undefined' ? detectedBrowserType : 'chrome');
+    if (allowLocal && typeof dashboardData !== 'undefined' && dashboardData && dashboardData.activityData) {
       const srcDomains = dashboardData.activityData.domains || dashboardData.activityData;
       rawCandidates.push(...Object.keys(srcDomains));
     }
@@ -9928,14 +9942,20 @@ function setupEventListeners() {
   if (browserFilterSelect) {
     browserFilterSelect.value = selectedBrowser;
     browserFilterSelect.addEventListener('change', async (e) => {
-      selectedBrowser = e.target.value;
+      selectedBrowser = normalizeBrowserSelection(e.target.value, 'all');
+      e.target.value = selectedBrowser;
+      dataHubAnalytics = null;
+      mediaHistoryData = [];
+      lastHubQueryKey = '';
+      consecutiveHubQueryTimeouts = 0;
       await browserAPI.storage.local.set({ selected_browser_filter: selectedBrowser });
       await refreshDashboard(false);
       const rawText = (e.target.options && e.target.options[e.target.selectedIndex])
         ? e.target.options[e.target.selectedIndex].text
         : selectedBrowser;
       const selectedText = rawText.replace(/\s*\[Hub Offline\]/g, '').trim();
-      if (selectedBrowser !== 'all' && selectedBrowser !== 'chrome' && selectedBrowser !== detectedBrowserType && !dataHubConnected) {
+      const activeDetected = normalizeBrowserSelection(detectedBrowserType, 'chrome');
+      if (selectedBrowser !== 'all' && selectedBrowser !== activeDetected && !dataHubConnected) {
         const guidanceMsg = (currentLang === 'hi')
           ? `SQLite Data Hub ऑफलाइन है। ${selectedText} डेटा सिंक के लिए हब आवश्यक है।`
           : `SQLite Data Hub is offline. Hub is required for ${selectedText} cross-browser data.`;
@@ -9951,10 +9971,12 @@ function setupEventListeners() {
   if (trackingModeSelect) {
     trackingModeSelect.value = selectedTrackingMode;
     trackingModeSelect.addEventListener('change', async (e) => {
-      selectedTrackingMode = e.target.value;
+      selectedTrackingMode = normalizeTrackingModeSelection(e.target.value);
+      e.target.value = selectedTrackingMode;
       await browserAPI.storage.local.set({ selected_tracking_mode: selectedTrackingMode });
       await refreshDashboard(false);
-      const selectedText = e.target.options[e.target.selectedIndex].text;
+      const opt = e.target.options && e.target.options[e.target.selectedIndex];
+      const selectedText = opt ? opt.text : selectedTrackingMode;
       showToast(`Tracking: ${selectedText}`);
     });
   }
@@ -9964,10 +9986,12 @@ function setupEventListeners() {
   if (domainCategorySelect) {
     domainCategorySelect.value = selectedDomainCategory;
     domainCategorySelect.addEventListener('change', async (e) => {
-      selectedDomainCategory = e.target.value;
+      selectedDomainCategory = normalizeDomainCategorySelection(e.target.value);
+      e.target.value = selectedDomainCategory;
       await browserAPI.storage.local.set({ selected_domain_category: selectedDomainCategory });
       await refreshDashboard(false);
-      const selectedText = e.target.options[e.target.selectedIndex].text;
+      const opt = e.target.options && e.target.options[e.target.selectedIndex];
+      const selectedText = opt ? opt.text : selectedDomainCategory;
       showToast(`Category: ${selectedText}`);
     });
   }
@@ -11807,10 +11831,34 @@ if (browserAPI && browserAPI.storage && browserAPI.storage.onChanged) {
         const lblVol = document.getElementById('lblAudioHapticsVolumeValue');
         if (lblVol) lblVol.textContent = `${Math.round(sentinelHaptics.masterGain * 100)}%`;
       }
+      if (changes.sentinel_tracking_paused) {
+        syncTrackingPausedBanner(Boolean(changes.sentinel_tracking_paused.newValue));
+      }
       if (changes.audio_lab_settings && changes.audio_lab_settings.newValue) {
         updateDashboardAudioLabUI(changes.audio_lab_settings.newValue);
       } else if (changes.audioLabConfig && changes.audioLabConfig.newValue) {
         updateDashboardAudioLabUI(changes.audioLabConfig.newValue);
+      }
+      if (changes.selected_browser_filter && changes.selected_browser_filter.newValue !== undefined) {
+        const nextBrowser = normalizeBrowserSelection(changes.selected_browser_filter.newValue, 'all');
+        if (nextBrowser !== selectedBrowser) {
+          selectedBrowser = nextBrowser;
+          dataHubAnalytics = null;
+          mediaHistoryData = [];
+          lastHubQueryKey = '';
+        }
+        const sel = document.getElementById('browserFilterSelect');
+        if (sel) sel.value = selectedBrowser;
+      }
+      if (changes.selected_tracking_mode && changes.selected_tracking_mode.newValue !== undefined) {
+        selectedTrackingMode = normalizeTrackingModeSelection(changes.selected_tracking_mode.newValue);
+        const selTm = document.getElementById('trackingModeSelect');
+        if (selTm) selTm.value = selectedTrackingMode;
+      }
+      if (changes.selected_domain_category && changes.selected_domain_category.newValue !== undefined) {
+        selectedDomainCategory = normalizeDomainCategorySelection(changes.selected_domain_category.newValue);
+        const selCat = document.getElementById('domainCategorySelect');
+        if (selCat) selCat.value = selectedDomainCategory;
       }
       if (changes.domain_category_overrides && changes.domain_category_overrides.newValue) {
         domainCategoryOverrides = Object.assign({}, changes.domain_category_overrides.newValue);
@@ -12624,94 +12672,100 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
         'domain_annotations',
         'tracking_blacklist',
         'domain_budgets',
-        'media_sentinel_viz_effect'
+        'media_sentinel_viz_effect',
+        'sentinel_tracking_paused'
       ], (res) => {
         let lang = 'en';
-        if (res && res.language) {
-          lang = res.language;
-        } else if (res && res.media_sentinel_settings && res.media_sentinel_settings.language) {
-          lang = res.media_sentinel_settings.language;
-        }
-        if (res && res.media_sentinel_settings) {
-          populateSettingsForm(res.media_sentinel_settings);
-        }
-        if (res && res.sentinel_sleep_settings) {
-          populateSleepSettingsForm(res.sentinel_sleep_settings);
-          syncSleepSettingsToggles(res.sentinel_sleep_settings);
-        }
-        if (res && res.userThemePreferences) {
-          applyCustomTheme(res.userThemePreferences.theme, res.userThemePreferences.accent);
-        } else if (res && (res.ui_theme || res.theme)) {
-          applyTheme(res.ui_theme || res.theme);
-        } else {
-          try {
-            const localTheme = localStorage.getItem('ui_theme') || localStorage.getItem('theme');
-            if (localTheme) applyTheme(localTheme);
-          } catch (_) {}
-        }
-        if (res && Array.isArray(res.starred_domains)) {
-          starredDomains = res.starred_domains;
-        }
-        if (res && res.domain_annotations && typeof res.domain_annotations === 'object') {
-          domainAnnotations = res.domain_annotations;
-        }
-        if (res && Array.isArray(res.tracking_blacklist)) {
-          trackingBlacklist = res.tracking_blacklist;
-        }
-        if (res && res.domain_budgets && typeof res.domain_budgets === 'object') {
-          domainBudgets = res.domain_budgets;
-        }
-        renderBlacklistChips();
-        renderDomainBudgetsList();
-        initPomodoroWidget();
+        try {
+          if (res && res.language) {
+            lang = res.language;
+          } else if (res && res.media_sentinel_settings && res.media_sentinel_settings.language) {
+            lang = res.media_sentinel_settings.language;
+          }
+          if (res && res.media_sentinel_settings) {
+            populateSettingsForm(res.media_sentinel_settings);
+          }
+          if (res && res.sentinel_sleep_settings) {
+            populateSleepSettingsForm(res.sentinel_sleep_settings);
+            syncSleepSettingsToggles(res.sentinel_sleep_settings);
+          }
+          if (res && res.userThemePreferences) {
+            applyCustomTheme(res.userThemePreferences.theme, res.userThemePreferences.accent);
+          } else if (res && (res.ui_theme || res.theme)) {
+            applyTheme(res.ui_theme || res.theme);
+          } else {
+            try {
+              const localTheme = localStorage.getItem('ui_theme') || localStorage.getItem('theme');
+              if (localTheme) applyTheme(localTheme);
+            } catch (_) {}
+          }
+          if (res && Array.isArray(res.starred_domains)) {
+            starredDomains = res.starred_domains;
+          }
+          if (res && res.domain_annotations && typeof res.domain_annotations === 'object') {
+            domainAnnotations = res.domain_annotations;
+          }
+          if (res && Array.isArray(res.tracking_blacklist)) {
+            trackingBlacklist = res.tracking_blacklist;
+          }
+          if (res && res.domain_budgets && typeof res.domain_budgets === 'object') {
+            domainBudgets = res.domain_budgets;
+          }
+          renderBlacklistChips();
+          renderDomainBudgetsList();
+          initPomodoroWidget();
 
-        if (res && res.audioHapticsConfig) {
-          if (typeof res.audioHapticsConfig.enabled === 'boolean') sentinelHaptics.enabled = res.audioHapticsConfig.enabled;
-          if (typeof res.audioHapticsConfig.volume === 'number') sentinelHaptics.masterGain = res.audioHapticsConfig.volume;
-          const toggleAudio = document.getElementById('toggleAudioHaptics');
-          if (toggleAudio) toggleAudio.checked = sentinelHaptics.enabled;
-          const sliderVol = document.getElementById('sliderAudioHapticsVolume');
-          if (sliderVol) sliderVol.value = String(sentinelHaptics.masterGain);
-          const lblVol = document.getElementById('lblAudioHapticsVolumeValue');
-          if (lblVol) lblVol.textContent = `${Math.round(sentinelHaptics.masterGain * 100)}%`;
-        }
-        if (res && (res.audio_lab_settings || res.audioLabConfig)) {
-          updateDashboardAudioLabUI(res.audio_lab_settings || res.audioLabConfig);
-        }
-        if (res && res.selected_browser_filter) {
-          selectedBrowser = res.selected_browser_filter;
+          if (res && res.audioHapticsConfig) {
+            if (typeof res.audioHapticsConfig.enabled === 'boolean') sentinelHaptics.enabled = res.audioHapticsConfig.enabled;
+            if (typeof res.audioHapticsConfig.volume === 'number') sentinelHaptics.masterGain = res.audioHapticsConfig.volume;
+            const toggleAudio = document.getElementById('toggleAudioHaptics');
+            if (toggleAudio) toggleAudio.checked = sentinelHaptics.enabled;
+            const sliderVol = document.getElementById('sliderAudioHapticsVolume');
+            if (sliderVol) sliderVol.value = String(sentinelHaptics.masterGain);
+            const lblVol = document.getElementById('lblAudioHapticsVolumeValue');
+            if (lblVol) lblVol.textContent = `${Math.round(sentinelHaptics.masterGain * 100)}%`;
+          }
+          if (res && (res.audio_lab_settings || res.audioLabConfig)) {
+            updateDashboardAudioLabUI(res.audio_lab_settings || res.audioLabConfig);
+          }
+          selectedBrowser = normalizeBrowserSelection(res && res.selected_browser_filter, 'all');
           const sel = document.getElementById('browserFilterSelect');
           if (sel) sel.value = selectedBrowser;
-        }
-        if (res && res.selected_tracking_mode) {
-          selectedTrackingMode = res.selected_tracking_mode;
+
+          selectedTrackingMode = normalizeTrackingModeSelection(res && res.selected_tracking_mode);
           const selTm = document.getElementById('trackingModeSelect');
           if (selTm) selTm.value = selectedTrackingMode;
-        }
-        if (res && res.selected_domain_category) {
-          selectedDomainCategory = res.selected_domain_category;
+
+          selectedDomainCategory = normalizeDomainCategorySelection(res && res.selected_domain_category);
           const selCat = document.getElementById('domainCategorySelect');
           if (selCat) selCat.value = selectedDomainCategory;
+
+          if (res && res.domain_category_overrides && typeof res.domain_category_overrides === 'object') {
+            domainCategoryOverrides = Object.assign({}, res.domain_category_overrides);
+          }
+          if (res && res.media_sentinel_viz_effect) {
+            setVisualizerMode(res.media_sentinel_viz_effect);
+          }
+          if (res && res.media_sentinel_activity_data && shouldIncludeLocalBrowserData(selectedBrowser, detectedBrowserType)) {
+            try {
+              updateChronoHeatmap({ activityData: res.media_sentinel_activity_data });
+            } catch (_) {}
+          }
+        } catch (hydrationErr) {
+          console.warn('[MediaSentinel] Dashboard storage hydration fallback:', hydrationErr);
         }
-        if (res && res.domain_category_overrides && typeof res.domain_category_overrides === 'object') {
-          domainCategoryOverrides = Object.assign({}, res.domain_category_overrides);
-        }
-        if (res && res.media_sentinel_viz_effect) {
-          setVisualizerMode(res.media_sentinel_viz_effect);
-        }
-        if (res && res.media_sentinel_activity_data) {
-          try {
-            updateChronoHeatmap({ activityData: res.media_sentinel_activity_data });
-          } catch (_) {}
-        }
-        applyDashboardLanguage(lang);
+        try {
+          syncTrackingPausedBanner(Boolean(res && res.sentinel_tracking_paused));
+          initTrackingPausedBannerControls();
+          applyDashboardLanguage(lang);
+        } catch (_) {}
         refreshDashboard();
       });
     }
 
     // Periodic Auto-Refresh (every 1.5 seconds)
     setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && activeRefreshCount === 0) {
         refreshDashboard();
       }
     }, 1500);
@@ -12728,6 +12782,9 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
             }
           }
         } else if (message && message.type === 'DATA_HUB_STATUS_CHANGED') {
+          refreshDashboard(true);
+        } else if (message && message.type === 'TRACKING_PAUSE_CHANGED') {
+          syncTrackingPausedBanner(Boolean(message.isTrackingPaused));
           refreshDashboard(true);
         }
       });
@@ -13031,6 +13088,35 @@ if (typeof module !== 'undefined' && module.exports) {
     processTimeTrackingData,
     renderTimeTrackingTab,
     renderDonutChart,
+    renderMediaAnalyticsTab,
+    resolveUnifiedMediaHistory,
+    refreshDashboard,
+    mergeHubListWithLocalActivity,
+    updateDataHubStatus,
+    normalizeBrowserSelection,
+    normalizeTrackingModeSelection,
+    normalizeDomainCategorySelection,
+    shouldIncludeLocalBrowserData,
+    normalizeDashboardIconUrl,
+    filterMediaRecordsByBrowser,
+    HubActivityReconciler: _HubActivityReconciler,
+    getSelectedBrowser: () => selectedBrowser,
+    setSelectedBrowser: (val) => { selectedBrowser = normalizeBrowserSelection(val, 'all'); },
+    getSelectedTrackingMode: () => selectedTrackingMode,
+    setSelectedTrackingMode: (val) => { selectedTrackingMode = normalizeTrackingModeSelection(val); },
+    getSelectedDomainCategory: () => selectedDomainCategory,
+    setSelectedDomainCategory: (val) => { selectedDomainCategory = normalizeDomainCategorySelection(val); },
+    getDetectedBrowserType: () => detectedBrowserType,
+    setDetectedBrowserType: (val) => { detectedBrowserType = normalizeBrowserSelection(val, 'chrome'); },
+    getDataHubConnected: () => dataHubConnected,
+    setDataHubConnected: (val) => { dataHubConnected = Boolean(val); },
+    getDataHubAnalytics: () => dataHubAnalytics,
+    setDataHubAnalytics: (val) => { dataHubAnalytics = val; },
+    getMediaHistoryData: () => mediaHistoryData,
+    setMediaHistoryData: (val) => { mediaHistoryData = Array.isArray(val) ? val : []; },
+    getTemporalSubtab: () => temporalSubtab,
+    setTemporalSubtab: (val) => { temporalSubtab = val || 'today'; },
+    getActiveTrackingStats: () => activeTrackingStats,
     getDomainCategoryOverrides: () => domainCategoryOverrides,
     setDomainCategoryOverrides: (val) => { domainCategoryOverrides = val; },
     getCurrentHeatmapMode: () => currentHeatmapMode,

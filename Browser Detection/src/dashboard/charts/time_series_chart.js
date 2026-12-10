@@ -81,7 +81,8 @@
       domainSpan.className = 'top-bar-domain';
 
       const favImg = doc.createElement('img');
-      favImg.src = item.favicon || '../icons/icon16.png';
+      const rawFav = typeof item.favicon === 'string' && /^icons\/(icon\d+\.png)$/i.test(item.favicon.trim()) ? `../${item.favicon.trim()}` : item.favicon;
+      favImg.src = rawFav || '../icons/icon16.png';
       favImg.alt = '';
       favImg.className = 'domain-mini-favicon';
       favImg.addEventListener('error', () => {

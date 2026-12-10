@@ -615,6 +615,8 @@ let lastDataHubAttemptTime = 0;
 let dataHubHeartbeatInterval = null;
 let offlineSyncQueue = [];
 const pendingQueryCallbacks = new Map();
+const dataHubOpenWaiters = new Set();
+let clientInitPromise = null;
 let deltaCommitTicker = null;
 
 /**
@@ -652,21 +654,58 @@ async function detectBrowserType() {
  * Initializes client ID and detected browser type from persistent storage
  */
 async function initClientIdAndBrowser() {
-  detectedBrowser = await detectBrowserType();
+  if (clientInitPromise) return clientInitPromise;
+  clientInitPromise = (async () => {
+    const rawDet = await detectBrowserType();
+    detectedBrowser = String(rawDet || 'chrome').trim().toLowerCase() || 'chrome';
+    try {
+      const res = await browserAPI.storage.local.get([CONFIG.CLIENT_ID_STORAGE_KEY]);
+      if (res && res[CONFIG.CLIENT_ID_STORAGE_KEY]) {
+        clientId = res[CONFIG.CLIENT_ID_STORAGE_KEY];
+      } else {
+        clientId = `client_${detectedBrowser}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        await browserAPI.storage.local.set({ [CONFIG.CLIENT_ID_STORAGE_KEY]: clientId });
+      }
+    } catch (e) {
+      if (!clientId) {
+        clientId = `client_${detectedBrowser}_${Date.now()}`;
+      }
+    }
+    return { detectedBrowser, clientId };
+  })();
   try {
-    const res = await browserAPI.storage.local.get([CONFIG.CLIENT_ID_STORAGE_KEY]);
-    if (res && res[CONFIG.CLIENT_ID_STORAGE_KEY]) {
-      clientId = res[CONFIG.CLIENT_ID_STORAGE_KEY];
-    } else {
-      clientId = `client_${detectedBrowser}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-      await browserAPI.storage.local.set({ [CONFIG.CLIENT_ID_STORAGE_KEY]: clientId });
-    }
-  } catch (e) {
-    if (!clientId) {
-      clientId = `client_${detectedBrowser}_${Date.now()}`;
-    }
+    return await clientInitPromise;
+  } finally {
+    clientInitPromise = null;
   }
-  return { detectedBrowser, clientId };
+}
+
+function notifyDataHubWaiters(connected) {
+  for (const finish of Array.from(dataHubOpenWaiters)) {
+    try { finish(Boolean(connected)); } catch (_) {}
+  }
+  dataHubOpenWaiters.clear();
+}
+
+function waitForDataHubReady(timeoutMs = 500) {
+  if (dataHubConnected && dataHubWs && typeof WebSocket !== 'undefined' && dataHubWs.readyState === WebSocket.OPEN) {
+    return Promise.resolve(true);
+  }
+  if (!dataHubWs || typeof WebSocket === 'undefined' || typeof WebSocket.CONNECTING !== 'number' || dataHubWs.readyState !== WebSocket.CONNECTING) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      dataHubOpenWaiters.delete(finish);
+      clearTimeout(timer);
+      resolve(Boolean(ok));
+    };
+    dataHubOpenWaiters.add(finish);
+    const timer = setTimeout(() => finish(Boolean(dataHubConnected)), timeoutMs);
+  });
 }
 
 /**
@@ -726,6 +765,7 @@ async function connectDataHub() {
       dataHubFailureCount = 0;
       dataHubReconnectIndex = 0;
       dataHubReconnectPaused = false;
+      notifyDataHubWaiters(true);
       if (dataHubReconnectTimer) {
         clearTimeout(dataHubReconnectTimer);
         dataHubReconnectTimer = null;
@@ -789,12 +829,14 @@ async function connectDataHub() {
     dataHubWs.onerror = () => {
       dataHubConnected = false;
       dataHubRegistered = false;
+      notifyDataHubWaiters(false);
       // Absorbs error quietly to eliminate ERR_CONNECTION_REFUSED console noise
     };
 
     dataHubWs.onclose = () => {
       dataHubConnected = false;
       dataHubRegistered = false;
+      notifyDataHubWaiters(false);
       if (dataHubHeartbeatInterval) {
         clearInterval(dataHubHeartbeatInterval);
         dataHubHeartbeatInterval = null;
@@ -2922,6 +2964,7 @@ function finalizeMediaSession(tabId) {
 async function handleTabAudibleStateChange(tabId, isAudible, tab) {
   if (!settings.mediaTrackingEnabled) return;
   const now = Date.now();
+  if (typeof freezeMediaSessionHeartbeatIfPaused === 'function') freezeMediaSessionHeartbeatIfPaused(tabId, now);
   if (isAudible) {
     let tabObj = tab;
     if (!tabObj || !tabObj.url) {
@@ -3506,15 +3549,16 @@ async function handlePageUserInteraction(sendResponse) {
 /**
  * Handles TOGGLE_TRACKING_PAUSE ensuring uncommitted active seconds flush before pausing.
  */
-async function handleToggleTrackingPause(sendResponse) {
+async function handleToggleTrackingPause(sendResponse, explicitPaused) {
   await ensureStorageLoaded();
-  if (!isTrackingPaused) {
+  const targetPaused = (typeof explicitPaused === 'boolean') ? explicitPaused : !isTrackingPaused;
+  if (targetPaused && !isTrackingPaused) {
     commitActiveInterval();
     await flushActiveSessionDelta();
     isTrackingPaused = true;
-  } else {
+  } else if (!targetPaused) {
+    if (isTrackingPaused) intervalStartTime = Date.now();
     isTrackingPaused = false;
-    intervalStartTime = Date.now();
   }
   const now = Date.now();
   await browserAPI.storage.local.set({ sentinel_tracking_paused: isTrackingPaused });
@@ -4695,6 +4739,33 @@ async function shouldIgnoreBackgroundActivation(activeInfo) {
 }
 
 /**
+ * Restores isBrowserFocused when a tab activation/update occurs inside a focused, non-minimized window.
+ */
+async function restoreBrowserFocusIfWindowActive(windowId) {
+  if (isBrowserFocused || windowId == null) return false;
+  if (!browserAPI.windows || typeof browserAPI.windows.get !== 'function') return false;
+  try {
+    const win = await browserAPI.windows.get(windowId).catch(() => null);
+    if (win && win.focused && win.state !== 'minimized') {
+      const now = Date.now();
+      isBrowserFocused = true;
+      intervalStartTime = now;
+      if (_TimestampReconciliation && browserAPI) {
+        await _TimestampReconciliation.updateActiveSession(browserAPI, {
+          isBrowserFocused: true,
+          focusLostAt: null,
+          lastCommittedTime: now,
+          lastHeartbeat: now,
+          lastHeartbeatTime: now
+        });
+      }
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+/**
  * Handles serialized tabs.onActivated transitions with pendingUrl fallback and focus guards.
  */
 async function handleTabActivatedTransition(activeInfo) {
@@ -4706,6 +4777,7 @@ async function handleTabActivatedTransition(activeInfo) {
     const tab = await browserAPI.tabs.get(activeTabId);
     if (tab) {
       if (tab.windowId) activeWindowId = tab.windowId;
+      await restoreBrowserFocusIfWindowActive(tab.windowId != null ? tab.windowId : activeInfo.windowId);
       activeTabAudible = Boolean(tab.audible);
       const rawUrl = _ForegroundTrackingGuard ? _ForegroundTrackingGuard.extractTabCandidateUrl(tab) : (tab.url || tab.pendingUrl || '');
       if (rawUrl && matchesTrackingBlacklist(rawUrl)) {
@@ -4754,6 +4826,8 @@ if (browserAPI.tabs && browserAPI.tabs.onCreated) {
 async function handleTabUpdateTransition(tabId, changeInfo, tab) {
   await ensureStorageLoaded();
   if (tabId === activeTabId && changeInfo.url) {
+    const winId = (tab && tab.windowId != null) ? tab.windowId : activeWindowId;
+    await restoreBrowserFocusIfWindowActive(winId);
     if (matchesTrackingBlacklist(changeInfo.url)) {
       switchActiveDomain(null, false);
     } else {
@@ -5062,6 +5136,7 @@ browserAPI.alarms.onAlarm.addListener(async (alarm) => {
     const now = Date.now();
     for (const [tabId, session] of activeMediaSessions.entries()) {
       if (session.isPlaying) {
+        if (freezeMediaSessionHeartbeatIfPaused(tabId, now)) continue;
         const elapsedMs = now - session.lastHeartbeat;
         const elapsedSec = Math.max(0, Math.min(60, Math.floor(elapsedMs / 1000)));
         if (elapsedSec > 0) {
@@ -5232,6 +5307,13 @@ function wakeActiveTabIdleForMedia(now = Date.now()) {
   sendActivityUpdateToHUD();
 }
 
+function freezeMediaSessionHeartbeatIfPaused(tabId, now = Date.now()) {
+  if (!isTrackingPaused) return false;
+  const session = activeMediaSessions.get(tabId);
+  if (session) session.lastHeartbeat = now;
+  return true;
+}
+
 /**
  * Probes active tab media safely with a bounded timeout for MV3 startup and post-reinject hydration.
  */
@@ -5254,6 +5336,7 @@ async function probeActiveTabMediaSafe(tabId, windowId, timeoutMs = 250) {
     frames.set(0, res);
     const synthesized = synthesizeTabMediaFromFrames(tabId) || res;
     tabMediaMap.set(tabId, synthesized);
+    if (typeof freezeMediaSessionHeartbeatIfPaused === 'function') freezeMediaSessionHeartbeatIfPaused(tabId);
     trackMediaSession(tabId, synthesized);
     return isFrameMediaPlaying(synthesized);
   } catch (_) {
@@ -5300,6 +5383,7 @@ function handleMediaStateChangedMessage(message, sender, sendResponse) {
   const synthesized = synthesizeTabMediaFromFrames(tabId) || payload;
   tabMediaMap.set(tabId, synthesized);
   sendMediaTelemetryToHUD();
+  if (typeof freezeMediaSessionHeartbeatIfPaused === 'function') freezeMediaSessionHeartbeatIfPaused(tabId);
   trackMediaSession(tabId, synthesized);
   if (tabId === activeTabId && isFrameMediaPlaying(synthesized) && isBrowserFocused && !isSystemLocked) {
     wakeActiveTabIdleForMedia(Date.now());
@@ -5358,10 +5442,11 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Popup / Dashboard data request (Supports forceRefresh for interactive button)
+  // Popup / Dashboard data request (Supports forceRefresh and cold SW wakeup recovery)
   if (message.type === 'GET_DASHBOARD_DATA') {
     (async () => {
       await ensureStorageLoaded();
+      await initClientIdAndBrowser();
       await flushActiveSessionDelta();
       commitActiveInterval();
       cleanStaleTabMedia();
@@ -5383,22 +5468,30 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       scheduleStorageSave(false);
 
-      if (message.forceRefresh) {
-        if (!wsConnected && wsReconnectPaused) {
-          if (typeof fetch === 'function') {
-            probePortLive(CONFIG.WS_URL).then((live) => {
-              if (live) connectWebSocket(true);
-            });
-          } else {
-            connectWebSocket(true);
-          }
+      if (message.forceRefresh && !wsConnected && wsReconnectPaused) {
+        if (typeof fetch === 'function') {
+          probePortLive(CONFIG.WS_URL).then((live) => {
+            if (live) connectWebSocket(true);
+          });
+        } else {
+          connectWebSocket(true);
         }
-        if (!dataHubConnected && dataHubReconnectPaused) {
-          if (typeof fetch === 'function') {
-            probePortLive(CONFIG.DATA_HUB_URL).then((live) => {
-              if (live) connectDataHub(true);
-            });
-          } else {
+      }
+
+      if (!dataHubConnected) {
+        if (dataHubWs && typeof WebSocket !== 'undefined' && typeof WebSocket.CONNECTING === 'number' && dataHubWs.readyState === WebSocket.CONNECTING) {
+          await waitForDataHubReady(450);
+        } else {
+          const elapsed = Date.now() - (lastDataHubAttemptTime || 0);
+          const shouldWakeProbe = Boolean(message.forceRefresh) || (dataHubReconnectPaused && (lastDataHubAttemptTime === 0 || elapsed > 5000)) || (!dataHubReconnectPaused && lastDataHubAttemptTime === 0);
+          if (shouldWakeProbe && typeof fetch === 'function') {
+            lastDataHubAttemptTime = Date.now();
+            const live = await probePortLive(CONFIG.DATA_HUB_URL, 600);
+            if (live) {
+              await connectDataHub(true);
+              await waitForDataHubReady(500);
+            }
+          } else if (message.forceRefresh) {
             connectDataHub(true);
           }
         }
@@ -5406,6 +5499,7 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       const respondWithFreshData = () => {
         const globalMedia = synthesizeGlobalMediaState();
+        const normalizedDetectedBrowser = String(detectedBrowser || 'chrome').trim().toLowerCase() || 'chrome';
         sendResponse({
           activityData,
           mediaHistory,
@@ -5415,7 +5509,7 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
           dataHubConnected,
           dataHubReconnectPaused,
           dataHubRegistered,
-          detectedBrowser,
+          detectedBrowser: normalizedDetectedBrowser,
           clientId,
           offlineQueueCount: offlineSyncQueue.length,
           activeDomain,
@@ -5424,7 +5518,7 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
           settings,
           sleepTimerState,
           sleepTimerSettings,
-          isTrackingPaused
+          isTrackingPaused: Boolean(isTrackingPaused)
         });
       };
 
@@ -5931,60 +6025,80 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Query Standalone SQLite Data Hub directly from Popup or Dashboard
   if (message.type === 'QUERY_DATA_HUB') {
-    const queryType = (message.queryType || message.query || 'ANALYTICS').toUpperCase();
-    const reqBrowser = message.browser || message.browser_type || 'all';
-    const reqDate = message.date || message.date_str || getTodayDateString();
-    const reqTrackingMode = message.tracking_mode || message.trackingMode || 'all';
+    (async () => {
+      const queryType = (message.queryType || message.query || 'ANALYTICS').toUpperCase();
+      const reqBrowser = String(message.browser || message.browser_type || 'all').trim().toLowerCase() || 'all';
+      const reqDate = message.date || message.date_str || getTodayDateString();
+      const rawMode = String(message.tracking_mode || message.trackingMode || 'all').trim().toLowerCase();
+      const reqTrackingMode = (!rawMode || rawMode === 'combined') ? 'all' : rawMode;
 
-    if (!dataHubConnected || !dataHubWs || dataHubWs.readyState !== WebSocket.OPEN) {
-      sendResponse({
-        success: false,
-        offline: true,
-        dataHubConnected: false,
-        error: 'Standalone Data Hub (ws://127.0.0.1:65433) is currently offline.'
-      });
-      return true;
-    }
+      if (!clientId) {
+        await initClientIdAndBrowser();
+      }
 
-    const reqId = `query_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const timer = setTimeout(() => {
-      pendingQueryCallbacks.delete(reqId);
-      sendResponse({
-        success: false,
-        timeout: true,
-        dataHubConnected: true,
-        error: 'Data Hub query timed out (2500ms).'
-      });
-    }, 2500);
+      if (!dataHubConnected || !dataHubWs || dataHubWs.readyState !== WebSocket.OPEN) {
+        if (dataHubWs && typeof WebSocket !== 'undefined' && typeof WebSocket.CONNECTING === 'number' && dataHubWs.readyState === WebSocket.CONNECTING) {
+          await waitForDataHubReady(700);
+        } else if (typeof fetch === 'function') {
+          lastDataHubAttemptTime = Date.now();
+          const live = await probePortLive(CONFIG.DATA_HUB_URL, 600);
+          if (live) {
+            await connectDataHub(true);
+            await waitForDataHubReady(700);
+          }
+        }
+      }
 
-    pendingQueryCallbacks.set(reqId, {
-      queryType,
-      resolve: (hubResponse) => {
+      if (!dataHubConnected || !dataHubWs || dataHubWs.readyState !== WebSocket.OPEN) {
         sendResponse({
-          success: true,
-          offline: false,
-          dataHubConnected: true,
-          filter_browser: reqBrowser,
-          data: hubResponse.data || hubResponse
+          success: false,
+          offline: true,
+          dataHubConnected: false,
+          error: 'Standalone Data Hub (ws://127.0.0.1:65433) is currently offline.'
         });
-      },
-      timer
-    });
+        return;
+      }
 
-    if (queryType === 'LIVE_STATE') {
-      sendDataHubMessage({
-        type: 'QUERY_LIVE_STATE',
-        requestId: reqId
+      const reqId = `query_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const timer = setTimeout(() => {
+        pendingQueryCallbacks.delete(reqId);
+        sendResponse({
+          success: false,
+          timeout: true,
+          dataHubConnected: true,
+          error: 'Data Hub query timed out (2500ms).'
+        });
+      }, 2500);
+
+      pendingQueryCallbacks.set(reqId, {
+        queryType,
+        resolve: (hubResponse) => {
+          sendResponse({
+            success: true,
+            offline: false,
+            dataHubConnected: true,
+            filter_browser: reqBrowser,
+            data: hubResponse.data || hubResponse
+          });
+        },
+        timer
       });
-    } else {
-      sendDataHubMessage({
-        type: 'QUERY_ANALYTICS',
-        browser: reqBrowser,
-        date_str: reqDate,
-        tracking_mode: reqTrackingMode,
-        requestId: reqId
-      });
-    }
+
+      if (queryType === 'LIVE_STATE') {
+        sendDataHubMessage({
+          type: 'QUERY_LIVE_STATE',
+          requestId: reqId
+        });
+      } else {
+        sendDataHubMessage({
+          type: 'QUERY_ANALYTICS',
+          browser: reqBrowser,
+          date_str: reqDate,
+          tracking_mode: reqTrackingMode,
+          requestId: reqId
+        });
+      }
+    })();
 
     return true; // async sendResponse
   }
@@ -6232,7 +6346,8 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Toggle time tracking pause/resume state
   if (msgType === 'TOGGLE_TRACKING_PAUSE') {
-    handleToggleTrackingPause(sendResponse);
+    const explicitPaused = (typeof message.paused === 'boolean') ? message.paused : undefined;
+    handleToggleTrackingPause(sendResponse, explicitPaused);
     return true;
   }
 

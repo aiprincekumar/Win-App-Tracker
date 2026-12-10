@@ -18,16 +18,55 @@
     { value: 'opera', label: 'Opera' }
   ]);
 
+  function normalizeBrowserType(browser, fallback = 'all') {
+    if (typeof browser !== 'string') return fallback;
+    const raw = browser.trim().toLowerCase();
+    if (!raw || raw === 'all browsers' || raw === 'all') return fallback;
+    if (raw === 'google chrome' || raw === 'chrome') return 'chrome';
+    if (raw === 'microsoft edge' || raw === 'edge' || raw === 'edg') return 'edge';
+    if (raw === 'mozilla firefox' || raw === 'firefox') return 'firefox';
+    if (raw === 'brave browser' || raw === 'brave') return 'brave';
+    if (raw === 'opera' || raw === 'opr') return 'opera';
+    return /^[a-z0-9_-]{2,32}$/.test(raw) ? raw : fallback;
+  }
+
+  function normalizeTrackingMode(mode) {
+    if (typeof mode !== 'string') return 'all';
+    const raw = mode.trim().toLowerCase();
+    if (!raw || raw === 'all' || raw === 'combined') return 'all';
+    if (raw === 'foreground' || raw === 'background_media') return raw;
+    return 'all';
+  }
+
+  function normalizeDomainCategory(category) {
+    if (typeof category !== 'string') return 'all';
+    const raw = category.trim().toLowerCase();
+    if (raw === 'web' || raw === 'internal' || raw === 'all') return raw;
+    return 'all';
+  }
+
+  function shouldIncludeLocalBrowserData(selectedBrowser, detectedBrowser = 'chrome') {
+    const sel = normalizeBrowserType(selectedBrowser, 'all');
+    if (sel === 'all') return true;
+    const det = normalizeBrowserType(detectedBrowser, 'chrome');
+    return sel === det;
+  }
+
   function getBrowserOptions() {
     return BROWSER_OPTIONS;
   }
 
   function filterRecordsByBrowser(records, browser) {
-    if (!Array.isArray(records) || !browser || browser === 'all') {
-      return records || [];
+    if (!Array.isArray(records)) return [];
+    const target = normalizeBrowserType(browser, 'all');
+    if (!target || target === 'all') {
+      return records;
     }
-    const target = browser.toLowerCase();
-    return records.filter((r) => r.browser && r.browser.toLowerCase() === target);
+    return records.filter((r) => {
+      if (!r || typeof r !== 'object') return false;
+      const recBrowser = normalizeBrowserType(r.browser_type || r.browser, '');
+      return recBrowser === target;
+    });
   }
 
   function filterDomainsBySearch(items, query) {
@@ -71,11 +110,13 @@
 
   function annotateBrowserOptionsForOffline(selectEl, isConnected, detectedBrowser = 'chrome') {
     if (!selectEl || !selectEl.options) return;
+    const det = normalizeBrowserType(detectedBrowser, 'chrome');
     for (let i = 0; i < selectEl.options.length; i++) {
       const opt = selectEl.options[i];
       const cleanText = opt.text.replace(/\s*\[Hub Offline\]/g, '').trim();
+      const optVal = normalizeBrowserType(opt.value, 'all');
       if (!isConnected) {
-        if (opt.value !== 'all' && opt.value !== 'chrome' && opt.value !== detectedBrowser) {
+        if (optVal !== 'all' && optVal !== det) {
           opt.text = `${cleanText} [Hub Offline]`;
         } else {
           opt.text = cleanText;
@@ -88,6 +129,10 @@
 
   const BrowserFilter = {
     BROWSER_OPTIONS,
+    normalizeBrowserType,
+    normalizeTrackingMode,
+    normalizeDomainCategory,
+    shouldIncludeLocalBrowserData,
     getBrowserOptions,
     filterRecordsByBrowser,
     filterDomainsBySearch,

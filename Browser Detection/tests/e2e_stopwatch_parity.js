@@ -332,6 +332,7 @@ async function main() {
         `--disable-extensions-except=${EXT_PATH}`,
         `--load-extension=${EXT_PATH}`,
         '--autoplay-policy=no-user-gesture-required',
+        '--mute-audio',
         '--no-first-run',
         '--no-default-browser-check',
       ],
